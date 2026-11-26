@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}לא נמצא{% endblock %}
+{% block body %}
+<h1>{{ 'הדף לא נמצא' if e.code == 404 else 'אין נתונים' }}</h1>
+<p class="lead">{{ e.description if e.code != 404 else 'הכתובת לא קיימת.' }}</p>
+<a href="{{ url_for('home') }}">למפת הדרכים</a>
+{% endblock %}

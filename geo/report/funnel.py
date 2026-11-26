@@ -42,7 +42,8 @@ STAGES = ("searched", "read", "cited", "named")
 
 def build(conn, batch_ids: list[str], target_domain: str) -> dict[str, EngineFunnel]:
     q = ",".join("?" * len(batch_ids))
-    rows = conn.execute(f"SELECT * FROM run WHERE batch_id IN ({q}) AND status = 'parsed'", batch_ids).fetchall()
+    rows = conn.execute(f"SELECT id, engine, provider, surface, country, intent_version, params_json, normalized_json "
+                        f"FROM run WHERE batch_id IN ({q}) AND status = 'parsed'", batch_ids).fetchall()
     out: dict[str, EngineFunnel] = {}
     for r in rows:
         f = out.setdefault(r["engine"], EngineFunnel(r["engine"], stages={s: Stage(s) for s in STAGES}))

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Arkenstone{% endblock %} · Arkenstone</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header class="top"><div class="in">
+  <a class="brand" href="{{ url_for('home') }}">Arkenstone</a>
+  <nav>
+    <a href="{{ url_for('home') }}" class="{{ 'on' if nav in ('home', 'stage') }}">מפת דרכים</a>
+    {% for p in projects if p.page_map %}<a href="{{ url_for('site', pid=p.id) }}" class="{{ 'on' if nav == 'site' }}">מה לתקן</a>{% endfor %}
+    <a href="{{ url_for('v0') }}" class="{{ 'on' if nav == 'v0' }}">מדידה</a>
+    {% for p in projects %}
+      <a href="{{ url_for('client', pid=p.id) }}" class="{{ 'on' if nav == 'client' and request.view_args.pid == p.id }}">{{ p.cfg.name }}</a>
+    {% endfor %}
+    {% if projects %}<a href="{{ url_for('questions', pid=(request.view_args or {}).get('pid') or projects[0].id) }}" class="{{ 'on' if nav in ('questions', 'answers') }}">שאלות</a>{% endif %}
+    <a href="{{ url_for('tables') }}" class="{{ 'on' if nav in ('tables', 'table', 'table_row', 'run') }}">טבלאות</a>
+  </nav>
+</div></header>
+<main>
+{% block body %}{% endblock %}
+</main>
+</body>
+</html>

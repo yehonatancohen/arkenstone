@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}{{ ph.title|phase_name }}{% endblock %}
+{% block body %}
+<h1>{{ ph.title|phase_name }}</h1>
+<p class="lead">השלב עוד לא התחיל. הדף יתמלא בנתונים כשנגיע אליו.</p>
+<div class="card">
+  <h3>מה מתוכנן</h3>
+  {% for n in ph.notes %}<p class="note">{{ n|md }}</p>{% endfor %}
+  {% for s in ph.steps %}
+    <h3 style="margin-top:16px">{{ s.name }}</h3>
+    <ul class="todo">{% for t in s.tasks %}<li class="{{ 'done' if t.done }}"><span class="box"></span><span class="t">{{ t.text|md }}</span></li>{% endfor %}</ul>
+  {% endfor %}
+</div>
+<p class="small" style="margin-top:16px"><a href="{{ url_for('home') }}">חזרה למפת הדרכים</a></p>
+{% endblock %}

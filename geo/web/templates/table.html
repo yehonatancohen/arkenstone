@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}{{ name }}{% endblock %}
+{% macro link(p) -%}{{ url_for('table', name=name, **p) }}{%- endmacro %}
+{% block body %}
+{% set base = {} %}
+{% for k, v in filters.items() %}{% set _ = base.update({'f_' ~ k: v}) %}{% endfor %}
+{% if order %}{% set _ = base.update({'order': order, 'desc': '1' if desc else '0'}) %}{% endif %}
+<p class="small"><a href="{{ url_for('tables') }}">כל הטבלאות</a></p>
+<h1><span class="dom" style="font-size:inherit">{{ name }}</span></h1>
+<p class="lead">{{ total|num }} שורות</p>
+
+<form class="filter" method="get">
+  {% for k, v in base.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+  <select name="col" aria-label="עמודה">{% for c in cols if c not in ('raw_json', 'normalized_json') %}<option value="{{ c }}">{{ c }}</option>{% endfor %}</select>
+  <input type="text" name="val" placeholder="ערך מדויק" aria-label="ערך" dir="auto">
+  <button type="submit">סנן</button>
+  {% for k, v in filters.items() %}
+    <a class="pill accent" href="{{ link(dict(base|dict_without('f_' ~ k))) }}" title="הסר"><span class="ltr">{{ k }} = {{ v }}</span> ×</a>
+  {% endfor %}
+</form>
+
+<div class="tbl"><table>
+  <thead><tr><th></th>
+    {% for c in cols %}
+      {% set d = '0' if order == c and desc else '1' %}
+      {% if c in ('raw_json', 'normalized_json') %}<th><span class="ltr">{{ c }}</span></th>
+      {% else %}<th><a href="{{ link(dict(base, order=c, desc=d)) }}" class="ltr">{{ c }}{% if order == c %}{{ ' ↓' if desc else ' ↑' }}{% endif %}</a></th>{% endif %}
+    {% endfor %}
+  </tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr>
+      <td><a href="{{ url_for('table_row', name=name, rowid=r['_rowid']) }}" class="small">פתח</a></td>
+      {% for c in cols %}
+        {% set v = r[c] %}
+        <td class="cell" dir="auto">
+          {%- if v is none -%}<span class="muted">—</span>
+          {%- elif (name == 'run' and c == 'id') or c == 'run_id' -%}<a href="{{ url_for('run', run_id=v) }}" class="ltr">{{ v[:8] }}</a>
+          {%- elif c == 'batch_id' or (name == 'batch' and c == 'id') -%}<a href="{{ url_for('table', name='run', f_batch_id=v) }}" class="ltr">{{ v }}</a>
+          {%- else -%}{{ v }}{%- endif -%}
+        </td>
+      {% endfor %}
+    </tr>
+  {% else %}
+    <tr><td colspan="{{ cols|length + 1 }}" class="unk">אין שורות</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+
+<div class="pager">
+  {% if page > 1 %}<a href="{{ link(dict(base, page=page - 1)) }}">הקודם</a>{% endif %}
+  <span class="muted">עמוד {{ page }} מתוך {{ pages }}</span>
+  {% if page < pages %}<a href="{{ link(dict(base, page=page + 1)) }}">הבא</a>{% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% from "_m.html" import chev %}
+{% block title %}מפת דרכים{% endblock %}
+{% block body %}
+{% set ph, st = here.phase, here.step %}
+<h1>מפת דרכים</h1>
+<p class="lead">איפה אנחנו ומה הלאה.</p>
+
+{% if ph %}
+<div class="card now">
+  <div>
+    <div class="where">{{ ph.title|phase_name }} · צעד {{ st.num if st else '—' }}</div>
+    <h2>{{ st.name if st else 'כל הצעדים סגורים' }}</h2>
+    {% if st %}
+      <div class="meter"><i style="width: {{ (100 * st.closed / st.total) if st.total else 0 }}%"></i></div>
+      <div class="small muted">{{ st.closed }} מתוך {{ st.total }} משימות סגורות</div>
+      {% if st.done_when %}<p class="exit"><b>נגמר כש:</b> {{ st.done_when|md }}</p>{% endif %}
+    {% endif %}
+    {% for p, s in cal %}
+      {% set ran_today = s.engines|selectattr('today')|list|length == s.engines|length %}
+      <div class="small" style="margin-top:8px">כיול {{ p.cfg.name }}: {{ s.done }}/{{ s.rounds }} סבבים
+        {% if s.finished %}<span class="pill good">הסתיים</span>{% elif ran_today %}<span class="pill good">היום רץ</span>{% else %}<span class="pill warn">היום עוד לא רץ</span>{% endif %}</div>
+    {% endfor %}
+  </div>
+  <div>
+    <h3>מה עכשיו</h3>
+    <ul class="todo">
+      {% for t in here.next %}
+        <li><span class="box"></span><span class="t">{{ t.text|md }}</span>{% if t.owner %}<span class="pill warn">עליך</span>{% endif %}</li>
+      {% else %}
+        <li class="muted">אין משימות פתוחות בצעד הזה</li>
+      {% endfor %}
+    </ul>
+    {% if here.behind %}
+      <details class="more"><summary>עוד {{ here.behind|length }} משימות פתוחות מצעדים קודמים</summary>
+        <ul class="todo">{% for s, t in here.behind %}<li><span class="box"></span><span class="t">{{ t.text|md }}</span><span class="pill off">צעד {{ s.num }}</span></li>{% endfor %}</ul>
+      </details>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+
+<h2>כל השלבים</h2>
+<div class="timeline">
+{% for p in phases %}
+  {% set v = p.title.split(' ')[0] if p.slug else '?' %}
+  {% if p.steps or not p.slug %}
+  <details class="phase {{ 'current' if p.current }}" {{ 'open' if p.current }}>
+    <summary>
+      <span class="v">{{ v }}</span><span class="pn">{{ p.title|phase_name }}</span>
+      {% if p.current %}<span class="pill accent">עכשיו</span>{% endif %}
+      {% if p.total %}<span class="small muted">{{ p.closed }}/{{ p.total }}</span>{% elif not p.slug %}<span class="small muted">שאלה פתוחה</span>{% endif %}{{ chev() }}
+    </summary>
+    <div class="body">
+      {% if p.notes %}<ul class="note" style="margin:0 0 10px; padding-inline-start:18px">{% for n in p.notes %}<li>{{ n|md }}</li>{% endfor %}</ul>{% endif %}
+      {% if p.done_when %}<p class="exit"><b>נגמר כש:</b> {{ p.done_when|md }}</p>{% endif %}
+      {% for s in p.steps %}
+        {% set is_here = st is not none and s.title == st.title %}
+        <details class="step {{ 'here' if is_here }}" {{ 'open' if is_here }}>
+          <summary>
+            <span class="sn">{{ s.name }}</span>
+            {% if s.finished %}<span class="pill good">הושלם</span>{% elif s.total %}<span class="small muted">{{ s.closed }}/{{ s.total }}</span>{% endif %}
+            {{ chev() }}
+          </summary>
+          <div class="inner">
+            {% for n in s.notes %}<p class="note">{{ n|md }}</p>{% endfor %}
+            <ul class="todo">
+              {% for t in s.tasks %}<li class="{{ 'done' if t.done }}"><span class="box"></span><span class="t">{{ t.text|md }}</span>{% if t.owner and not t.done %}<span class="pill warn">עליך</span>{% endif %}</li>{% endfor %}
+            </ul>
+            {% if s.done_when %}<p class="exit"><b>נגמר כש:</b> {{ s.done_when|md }}</p>{% endif %}
+          </div>
+        </details>
+      {% endfor %}
+    </div>
+  </details>
+  {% else %}
+  <div class="phase">
+    <a class="head" href="{{ url_for('stage', key=p.slug) }}" style="color:inherit">
+      <span class="v">{{ v }}</span><span class="pn">{{ p.title|phase_name }}</span>
+      <span class="small muted">עתידי</span>{{ chev() }}
+    </a>
+  </div>
+  {% endif %}
+{% endfor %}
+</div>
+{% endblock %}

@@ -1,0 +1,155 @@
+{% extends "base.html" %}
+{% from "_m.html" import rate %}
+{% block title %}מדידה{% endblock %}
+{% block body %}
+<h1>מדידה</h1>
+<p class="lead">כמה ריצות צריך כדי לזהות שינוי של 10 נקודות, ובכמה זה עולה.</p>
+
+{# ---------- the answer so far ---------- #}
+<h2>התשובה עד עכשיו</h2>
+<p class="hint">כמה צריך כדי לזהות שינוי של 10 נקודות: אותן שאלות, חזרה אחת ביום, לפני השינוי ואחריו.</p>
+<div class="tbl"><table>
+  <thead><tr><th>מנוע</th>{% for c in cal %}<th>{{ c.p.cfg.name }}</th>{% endfor %}</tr></thead>
+  <tbody>
+  {% for e in primaries %}
+    <tr><td class="name">{{ e|eng }}</td>
+      {% for c in cal %}{% set w = c.power.get(e) %}
+        <td>{% if w and w.status == 'ok' %}{% set o = w.options[0] %}<b>{{ o.days }} ימים</b> לכל צד
+            <span class="small muted"> · {{ o.records|num }} ריצות{% if o.cost is not none %} · ${{ '%.2f'|format(o.cost) }}{% endif %}</span>
+          {% elif w and w.status == 'changed' %}<span class="pill warn">המנוע השתנה באמצע</span>
+          {% elif w and w.status == 'few_questions' %}<span class="pill off">רק {{ w.questions }} שאלות</span>
+          {% elif w and w.status == 'no_reps' %}<span class="pill off">אין חזרות</span>
+          {% else %}<span class="unk">אין נתונים</span>{% endif %}</td>
+      {% endfor %}</tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% for c in cal %}{% for e, w in c.power.items() if w.status == 'ok' %}
+<details class="more"><summary>אפשרויות: {{ c.p.cfg.name }} · {{ e|eng }}</summary>
+  <div class="tbl"><table>
+    <thead><tr><th class="n">שאלות</th><th class="n">חזרות ביום</th><th class="n">ימים לכל צד</th><th class="n">ריצות לבדיקה</th><th class="n">עלות</th></tr></thead>
+    <tbody>{% for o in w.options %}<tr><td class="n">{{ o.questions }}</td><td class="n">{{ o.reps }}</td><td class="n"><b>{{ o.days }}</b></td><td class="n">{{ o.records|num }}</td><td class="n">{% if o.cost is not none %}${{ '%.2f'|format(o.cost) }}{% else %}<span class="unk">לא ידוע</span>{% endif %}{% if o.free %} <span class="small muted">(בחינם)</span>{% endif %}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <p class="hint" style="margin-top:10px">מחושב לפי האתר הכי רועש מבין {{ w.sites }} ({{ w.hardest }}). בדיקה ישירה על 5 הימים: {{ w.check.days }} ימים, טווח {{ w.check.days_lo }}–{{ w.check.days_hi }}.</p>
+</details>
+{% endfor %}{% endfor %}
+
+{# ---------- what the numbers mean ---------- #}
+<h2>מה המספרים אומרים</h2>
+<p class="hint">ההגדרות שמאחורי "כמה ריצות צריך".</p>
+<div class="card defs">
+  <div class="def"><b class="v">{{ (ps.mde * 100)|round|int }} נק׳</b>
+    <div><span class="t">שינוי מינימלי לזיהוי <span class="en">MDE</span></span>
+    השינוי הקטן ביותר שרוצים לתפוס. למשל ציטוט שעלה מ־20% ל־30%.</div></div>
+  <div class="def"><b class="v">{{ ps.power|pct }}</b>
+    <div><span class="t">עוצמה <span class="en">Power</span></span>
+    הסיכוי לתפוס שינוי אמיתי בגודל הזה. ב־1 מכל 5 פעמים שינוי אמיתי יתפספס.</div></div>
+  <div class="def"><b class="v">{{ ps.alpha|pct }}</b>
+    <div><span class="t">רמת מובהקות <span class="en">α</span></span>
+    הסיכוי ל"אזעקת שווא": להכריז על שינוי כשלא היה.</div></div>
+  <div class="def"><b class="v">{{ ps.ci|pct }}</b>
+    <div><span class="t">רווח סמך <span class="en">CI</span></span>
+    הטווח הקטן שליד כל אחוז באתר. השיעור האמיתי כמעט בוודאות בתוכו. ככל שיש יותר ריצות, הטווח מצטמצם.</div></div>
+  <div class="def"><b class="v">לכל צד</b>
+    <div><span class="t">ימים לכל צד</span>
+    כמה ימים מודדים לפני השינוי באתר, ואותו מספר אחרי. שינוי של כל המנוע ביום מסוים נחלש רק עם עוד ימים, לא עם עוד חזרות.</div></div>
+  <div class="def"><b class="v">רעש</b>
+    <div><span class="t">חלק הרעש</span>
+    כמה מהשונות נובע מתשובות שונות לאותה שאלה בדיוק. נמוך = מה שקובע הוא איזו שאלה נשאלת.</div></div>
+  <div class="def"><b class="v">5 ימים</b>
+    <div><span class="t">כמה בטוח החישוב</span>
+    הוא נשען על 5 ימי כיול בלבד, ולכן הטווח רחב. כדאי לעדכן אותו אחרי עוד מדידות.</div></div>
+</div>
+
+{# ---------- calibration ---------- #}
+<h2>כיול</h2>
+<p class="hint">אותן שאלות, סבב אחד ביום, דרך הספק הראשי של כל מנוע.</p>
+<div class="row">
+{% for c in cal %}
+  <div class="card">
+    <h3>{{ c.p.cfg.name }} <span class="pill {{ 'good' if c.status.finished else 'off' }}">{{ c.status.done }}/{{ c.status.rounds }} סבבים</span></h3>
+    <table>
+      {% for e in c.status.engines %}
+        <tr>
+          <td class="name">{{ e.engine|eng }}</td>
+          <td><div class="dots">
+            {% for r in e.rounds %}<a class="dot {{ r.state }}" href="{{ url_for('table', name='run', f_batch_id=r.batch) }}" title="{{ r.day }}: {{ r.status.parsed }}/{{ e.expected }} ריצות{{ ', ' ~ r.status.failed ~ ' נכשלו' if r.status.failed }}">{{ loop.index }}</a>{% endfor %}
+            {% for i in range(e.planned - e.done) %}<span class="dot" title="עוד לא רץ">{{ e.done + loop.index }}</span>{% endfor %}
+          </div></td>
+          <td class="n small muted">{{ e.expected }} ריצות בסבב</td>
+        </tr>
+      {% endfor %}
+    </table>
+  </div>
+{% endfor %}
+</div>
+
+{% for c in cal %}
+  <details class="more"><summary>רעש לפי אתר: {{ c.p.cfg.name }}</summary>
+    {% for e, rep in c.noise.items() %}
+      {% set rows = rep.stages.cited %}
+      <h3 style="margin-top:18px">{{ e|eng }} <span class="small muted">· {{ rep.runs }} ריצות</span></h3>
+      {% if rows %}
+      <div class="tbl"><table>
+        <thead><tr><th>אתר</th><th>מצוטט</th><th class="n">רעש</th><th class="n" title="מניח שכל ריצה עצמאית, בלי רעש של ימים">מינימום תיאורטי</th></tr></thead>
+        <tbody>
+        {% for x in rows %}
+          <tr class="{{ 'me' if x.domain == c.p.cfg.domain }}">
+            <td><span class="dom">{{ x.domain }}</span></td>
+            <td>{{ rate({'p': x.p, 'lo': x.lo, 'hi': x.hi, 'hits': x.hits, 'n': x.n}, x.domain == c.p.cfg.domain) }}</td>
+            <td class="n">{% if rep.enough %}{{ x.noise_share_prompt|pct }}{% else %}<span class="unk">מעט נתונים</span>{% endif %}</td>
+            <td class="n">{{ x.runs_for_10pt or "—" }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table></div>
+      {% else %}<p class="unk">אין נתוני ציטוט</p>{% endif %}
+    {% endfor %}
+    <p class="hint" style="margin-top:10px">רעש = איזה חלק מהשונות נובע מתשובות שונות לאותה שאלה בדיוק. נמוך = מה שקובע הוא איזו שאלה נשאלת.</p>
+  </details>
+{% endfor %}
+
+{# ---------- providers ---------- #}
+<h2>ספקים</h2>
+<p class="hint">מי אוסף לנו את התשובות, מכל מנוע, ומה הוא מחזיר.</p>
+{% for prov, items in providers|groupby('provider') %}
+  <div class="card">
+    <h3>{{ prov }}</h3>
+    <div class="tbl" style="border:0"><table>
+      <thead><tr><th>מנוע</th><th>תפקיד</th><th>הצליחו</th><th>מחזיר</th><th>לא מחזיר</th></tr></thead>
+      <tbody>
+      {% for g in items %}
+        <tr>
+          <td class="name">{{ g.engine|eng }}</td>
+          <td>{% if g.role == 'primary' %}<span class="pill good">ראשי</span>{% elif g.role == 'secondary' %}<span class="pill off">לאבחון</span>{% else %}<span class="pill off">לא בשימוש</span>{% endif %}</td>
+          <td>{{ rate(g.success) }}</td>
+          <td><div class="pills">
+            {% for f in g.fields if f.known and f.known.p and f.key != 'answer_text' %}
+              <span class="pill {{ 'accent' if f.known.p == 1 else 'warn' }}" title="{{ f.known.hits }}/{{ f.known.n }} ריצות">{{ f.label }}{% if f.known.p < 1 %} {{ f.known.p|pct }}{% endif %}</span>
+            {% endfor %}
+          </div></td>
+          <td class="small muted">{% for f in g.fields if not (f.known and f.known.p) %}{{ f.label }}{{ ', ' if not loop.last }}{% endfor %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+  </div>
+{% endfor %}
+
+{# ---------- budget ---------- #}
+<h2>תקציב</h2>
+<div class="row">
+{% for b in budget %}
+  <div class="card budget">
+    <div class="top"><span class="name">{{ b.provider }}</span><span class="small muted">{{ b.used|num }} / {{ b.limit|num }}{{ ' בחודש' if b.period == 'month' else ' בניסיון' }}</span></div>
+    <div class="meter"><i style="width: {{ [100, 100 * b.share]|min }}%; background: {{ 'var(--bad)' if b.share > 0.8 else ('var(--warn)' if b.share > 0.5 else 'var(--good)') }}"></i></div>
+  </div>
+{% endfor %}
+</div>
+
+{% if log %}
+<details class="more"><summary>יומן הסבב האחרון ({{ log.modified.strftime('%d/%m %H:%M') }})</summary>
+  <pre class="raw">{{ log.tail|join('\n') }}</pre>
+</details>
+{% endif %}
+{% endblock %}

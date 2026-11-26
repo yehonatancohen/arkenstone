@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}שאלות · {{ p.cfg.name }}{% endblock %}
+{% block body %}
+<h1>שאלות</h1>
+<p class="lead">מה שאלנו את המנועים. כל שאלה נשאלת בשלושה נוסחים; לחיצה על נוסח מציגה את התשובות.</p>
+<div class="tabs">{% for x in projects %}<a href="{{ url_for('questions', pid=x.id) }}" class="{{ 'on' if x.id == p.id }}">{{ x.cfg.name }}</a>{% endfor %}</div>
+<p class="small muted" style="margin:0 0 20px">{{ q.count }} שאלות · גרסה {{ q.version }}</p>
+
+{% for g in q.groups %}
+  <h2>{{ g.name }} <span class="small muted" style="font-weight:400">{{ g.intents|length }}</span></h2>
+  <div class="card">
+  {% for it in g.intents %}
+    <div class="intent" title="{{ it.id }}">
+      <div>
+        {% for v in it.variants %}
+          <div class="variant">
+            <span class="style">{{ v.style }}</span>
+            <span class="q">{% if v.total %}<a href="{{ url_for('answers', pid=p.id, q=v.text) }}">{{ v.text }}</a>{% else %}{{ v.text }}{% endif %}</span>
+            <span class="cnt" title="{% for e, n in v.runs.items() %}{{ e|eng }} {{ n }}{{ ' · ' if not loop.last }}{% endfor %}">{{ v.total or 'לא נשאלה' }}{{ ' תשובות' if v.total }}</span>
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+  {% endfor %}
+  </div>
+{% endfor %}
+
+{% if q.other %}
+<details class="more"><summary>עוד {{ q.other|length }} שאלות שנשאלו בבדיקות קודמות</summary>
+  <div class="card">
+  {% for o in q.other %}
+    <div class="variant"><span class="q"><a href="{{ url_for('answers', pid=p.id, q=o.text) }}">{{ o.text }}</a></span><span class="cnt">{{ o.total }} תשובות</span></div>
+  {% endfor %}
+  </div>
+</details>
+{% endif %}
+{% endblock %}

@@ -19,7 +19,7 @@ back to its run) -> snapshot_id; GET /datasets/v3/snapshot/{id} (202 while build
 run of the snapshot, so the orchestrator's per-run poll() reads a per-process cache.
 
 Every HTTP call to api.brightdata.com is appended to a ledger (BRIGHTDATA_LEDGER, default data/brightdata_calls.jsonl)
-and refused once BRIGHTDATA_MAX_CALLS is reached: a hard spending guard that survives restarts.
+and paid calls are refused once this month's count reaches BRIGHTDATA_MAX_CALLS: a hard guard that survives restarts.
 
 Field semantics are NOT defined by the docs; our reading (verify on real records, rebuild with renormalize):
   retrieved = search_sources + search_sources_more + citations + links_attached (union, in that order)
@@ -63,11 +63,14 @@ def calls_used() -> int:
 
 
 def paid_calls() -> int:
-    """POST calls (trigger/scrape) = records requested. Polls and downloads are free and not capped."""
+    """POST calls (trigger/scrape) this UTC month = records requested. The free tier renews monthly.
+    Polls and downloads are free and not capped. A line with no timestamp counts, so the guard errs towards refusing."""
     p = ledger_path()
     if not p.exists():
         return 0
-    return sum(1 for line in p.read_text(encoding="utf-8").splitlines() if '"method": "POST"' in line)
+    month = f'"at": "{datetime.now(timezone.utc):%Y-%m}'
+    return sum(1 for line in p.read_text(encoding="utf-8").splitlines()
+               if '"method": "POST"' in line and (month in line or '"at":' not in line))
 
 
 def read_domains(response_raw) -> list[str] | None:

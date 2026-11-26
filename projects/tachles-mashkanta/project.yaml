@@ -20,6 +20,7 @@ competitors:
     aliases: ["כל זכות", "kolzchut"]
 
 connectors:
+  admin_api: "https://admin.tachles-mashkanta.co.il"   # read-only, see geo/connectors/site_admin.py
   gsc_property: "sc-domain:tachles-mashkanta.co.il"   # VERIFY
   ga4_property_id: ""                                  # TODO
   cloudflare_zone: "tachles-mashkanta.co.il"

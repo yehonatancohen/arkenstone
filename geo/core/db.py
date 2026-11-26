@@ -90,6 +90,17 @@ CREATE TABLE IF NOT EXISTS engine_entity (
     type TEXT,
     is_target INTEGER NOT NULL
 );
+-- Raw responses from a site's own admin API (visits, leads, Search Console, change log). Stored forever, untouched.
+CREATE TABLE IF NOT EXISTS site_snapshot (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    range_from TEXT,
+    range_to TEXT,
+    fetched_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    raw_json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS site_snapshot_latest ON site_snapshot(project, kind, id);
 CREATE INDEX IF NOT EXISTS mention_run ON mention(run_id);
 CREATE INDEX IF NOT EXISTS retrieval_run ON retrieval(run_id);
 CREATE INDEX IF NOT EXISTS search_query_run ON search_query(run_id);

@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% from "_m.html" import rate %}
+{% block title %}{{ p.cfg.name }}{% endblock %}
+{% block body %}
+{% set cfg = p.cfg %}
+{% set engines = rep.engines|selectattr('runs')|list %}
+<h1>{{ cfg.name }} <span class="dom muted" style="font-size:15px; font-weight:400">{{ cfg.domain }}</span></h1>
+
+{% if not engines %}
+  <p class="lead">עוד אין נתונים. הם יופיעו אחרי סבב הכיול הראשון.</p>
+{% else %}
+<p class="lead">{{ status.done }} מתוך {{ status.rounds }} סבבי כיול · {{ engines[0].days|first }} עד {{ engines[0].days|last }}</p>
+
+<h2>בקצרה</h2>
+<div class="tbl"><table>
+  <thead><tr><th>מנוע</th><th>מצוטט כמקור</th><th>מוזכר בשם</th><th>מקום בין האתרים</th><th class="n">ריצות</th></tr></thead>
+  <tbody>
+  {% for e in engines %}
+    {% set f = e.funnel_rows %}
+    <tr>
+      <td class="name">{{ e.engine|eng }}</td>
+      <td>{{ rate((f|selectattr('stage', 'equalto', 'cited')|first).rate, True) }}</td>
+      <td>{{ rate((f|selectattr('stage', 'equalto', 'named')|first).rate, True) }}</td>
+      <td>{% if e.rank %}<b>{{ e.rank }}</b> <span class="small muted">מתוך {{ e.ranked }}</span>{% else %}<span class="unk">לא צוטט</span>{% endif %}</td>
+      <td class="n small muted">{{ e.runs }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+
+<h2>מול המתחרים</h2>
+<p class="hint">כמה פעמים כל אתר הוצג כמקור בתשובה.</p>
+{% set shown = rep.domains|selectattr('me')|list + rep.domains|selectattr('competitor')|list %}
+{% set others = rep.domains|rejectattr('me')|rejectattr('competitor')|list %}
+{% macro dom_rows(rows) %}
+  {% for d in rows %}
+    <tr class="{{ 'me' if d.me }}">
+      <td><span class="dom">{{ d.domain }}</span> {% if d.me %}<span class="pill me">אנחנו</span>{% endif %}</td>
+      {% for e in engines %}<td>{{ rate((d.by.get(e.engine) or {}).cited, d.me) }}</td>{% endfor %}
+    </tr>
+  {% endfor %}
+{% endmacro %}
+<div class="tbl"><table>
+  <thead><tr><th>אתר</th>{% for e in engines %}<th>{{ e.engine|eng }}</th>{% endfor %}</tr></thead>
+  <tbody>{{ dom_rows(shown + others[:5]) }}</tbody>
+</table></div>
+{% if others|length > 5 %}
+<details class="more"><summary>עוד {{ others|length - 5 }} אתרים שמצוטטים</summary>
+  <div class="tbl"><table>
+    <thead><tr><th>אתר</th>{% for e in engines %}<th>{{ e.engine|eng }}</th>{% endfor %}</tr></thead>
+    <tbody>{{ dom_rows(others[5:]) }}</tbody>
+  </table></div>
+</details>
+{% endif %}
+
+<h2>מי מוזכר בשם</h2>
+<div class="tbl"><table>
+  <thead><tr><th>מותג</th>{% for e in engines %}<th>{{ e.engine|eng }}</th>{% endfor %}</tr></thead>
+  <tbody>
+  {% for b in rep.brand_matrix %}
+    <tr class="{{ 'me' if b.me }}"><td class="name">{{ b.name }} {% if b.me %}<span class="pill me">אנחנו</span>{% endif %}</td>
+      {% for e in engines %}<td>{{ rate(b.by.get(e.engine), b.me) }}</td>{% endfor %}</tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+
+<h2>איפה נופלים</h2>
+<p class="hint">המנוע חיפש ← קרא את האתר ← ציטט אותו ← הזכיר את השם.</p>
+<div class="tbl"><table>
+  <thead><tr><th></th>{% for e in engines %}<th>{{ e.engine|eng }}</th>{% endfor %}</tr></thead>
+  <tbody>
+  {% for i in range(4) %}
+    <tr><td class="name">{{ ['חיפש', 'קרא את האתר', 'ציטט', 'הזכיר בשם'][i] }}</td>
+      {% for e in engines %}<td>{{ rate(e.funnel_rows[i].rate, True) }}</td>{% endfor %}</tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+
+{% set sel = request.args.get('engine') or engines[0].engine %}
+{% set e = (engines|selectattr('engine', 'equalto', sel)|first) or engines[0] %}
+<h2 id="q">לפי שאלה</h2>
+<div class="tabs">{% for x in engines %}<a href="?engine={{ x.engine }}#q" class="{{ 'on' if x.engine == e.engine }}">{{ x.engine|eng }}</a>{% endfor %}</div>
+<div class="tbl"><table>
+  <thead><tr><th>שאלה</th><th>אנחנו מצוטטים</th><th>מי מצוטט הכי הרבה</th></tr></thead>
+  <tbody>
+  {% for g in e.grid %}
+    <tr>
+      <td><a href="{{ url_for('answers', pid=p.id, q=g.prompt, engine=e.engine) }}">{{ g.prompt }}</a></td>
+      <td>{{ rate(g.cited, True) }}</td>
+      <td>{% if g.best %}<span class="dom">{{ g.best.domain }}</span> <span class="small muted">{{ g.best.p|pct }}</span>
+          {% if (g.best.p or 0) >= 0.3 and not g.cited.hits %} <span class="pill warn">הזדמנות</span>{% endif %}
+        {% else %}<span class="unk">אף אתר</span>{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+<p class="hint" style="margin-top:8px">הזדמנות = מתחרה מצוטט ב־30% או יותר, ואנחנו אף פעם.</p>
+
+<details class="more"><summary>לפי יום</summary>
+  <div class="tbl"><table>
+    <thead><tr><th>יום</th><th>אנחנו מצוטטים</th>{% for d in rep.focus[1:] %}<th><span class="dom">{{ d }}</span></th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for d in e.by_day %}
+      <tr><td>{{ d.day[8:] }}/{{ d.day[5:7] }}</td><td>{{ rate(d.cited, True) }}</td>
+        {% for dom in rep.focus[1:] %}<td>{{ rate(d.comp[dom]) }}</td>{% endfor %}</tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</details>
+{% endif %}
+{% endblock %}

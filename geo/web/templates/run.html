@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% from "_m.html" import yesno %}
+{% block title %}תשובה{% endblock %}
+{% block body %}
+{% set r = d.run %}{% set n = d.n %}
+<p class="small"><a href="{{ url_for('answers', pid=r.project, q=r.prompt) }}">כל התשובות לשאלה הזו</a></p>
+<h1>{{ r.prompt }}</h1>
+<p class="lead">{{ r.engine|eng }} · {{ r.provider }} · {{ r.created_at[8:10] }}/{{ r.created_at[5:7] }} {{ r.created_at[11:16] }}
+  {% if r.status != 'parsed' %}<span class="pill {{ 'bad' if r.status == 'failed' else 'warn' }}">{{ r.status }}</span>{% endif %}</p>
+
+<div class="facts">
+  <div>חיפש<b>{{ {True: 'כן', False: 'לא'}.get(n.web_search_triggered, 'לא ידוע') }}</b></div>
+  <div>קרא<b>{{ (d.retrieval|length ~ ' אתרים') if n.retrieved is not none else 'לא ידוע' }}</b></div>
+  <div>הציג מקורות<b>{{ n.sources|length if n.sources is not none else 'לא ידוע' }}</b></div>
+  {% if n.model %}<div>מודל<b class="ltr">{{ n.model }}</b></div>{% endif %}
+  {% if n.user_location %}<div>מיקום המשתמש<b>{{ n.user_location }}</b></div>{% endif %}
+</div>
+{% if r.error %}<p class="pill bad">{{ r.error }}</p>{% endif %}
+
+<h2>התשובה</h2>
+<div class="card">
+  {% if d.mention or d.entities %}<div class="pills" style="margin-bottom:12px">
+    {% for m in d.mention %}<span class="pill {{ 'me' if m.is_target else 'off' }}">{{ m.entity }}</span>{% endfor %}
+    {% for x in d.entities %}<span class="pill {{ 'me' if x.is_target else 'off' }}">{{ x.name }}</span>{% endfor %}
+  </div>{% endif %}
+  {% if n.answer_text is none %}<p class="unk">הספק לא החזיר טקסט.</p>
+  {% else %}<div class="answer" dir="auto">{{ n.answer_text }}</div>{% endif %}
+</div>
+
+{% if d.queries %}
+<h2>מה המנוע חיפש</h2>
+<div class="card">{% for q in d.queries %}<div dir="auto">{{ q.query }}</div>{% endfor %}</div>
+{% endif %}
+
+<h2>{{ 'מה קרא ומה ציטט' if n.retrieved is not none else 'המקורות שהוצגו' }}</h2>
+<div class="tbl"><table>
+  {% if n.retrieved is not none %}
+    {% for x in d.retrieval %}<tr class="{{ 'me' if x.is_target }}">
+      <td><span class="dom">{{ x.domain }}</span></td>
+      <td>{% if x.cited %}<span class="pill good">צוטט</span>{% else %}<span class="pill off">נקרא בלבד</span>{% endif %}</td>
+      <td class="cell">{% if x.url %}<a href="{{ x.url }}" target="_blank" rel="noopener" dir="auto">{{ x.title or x.url[:80] }}</a>{% endif %}</td></tr>
+    {% else %}<tr><td class="unk">לא קרא אף אתר</td></tr>{% endfor %}
+  {% else %}
+    {% for c in d.citation %}<tr class="{{ 'me' if c.is_target }}">
+      <td><span class="dom">{{ c.domain }}</span></td>
+      <td class="cell"><a href="{{ c.url }}" target="_blank" rel="noopener" dir="auto">{{ c.url[:90] }}</a></td></tr>
+    {% else %}<tr><td class="unk">אין מקורות</td></tr>{% endfor %}
+  {% endif %}
+</table></div>
+
+<details class="more"><summary>נתונים טכניים</summary>
+  <p class="small muted">מזהה <span class="ltr">{{ r.id }}</span> · סבב <span class="ltr">{{ r.label or '—' }}</span> · שאלה <span class="ltr">{{ r.intent_id }}</span> גרסה {{ r.intent_version }}
+  {% if r.raw_len %} · <a href="{{ url_for('run_raw', run_id=r.id) }}">הורדת התשובה הגולמית</a>{% endif %}</p>
+  <pre class="raw">{{ n|tojson(indent=2) }}</pre>
+</details>
+{% endblock %}

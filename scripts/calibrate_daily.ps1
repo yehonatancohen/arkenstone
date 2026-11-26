@@ -11,4 +11,12 @@ foreach ($p in Get-ChildItem "$root\projects" -Directory) {
         & "$root\.venv\Scripts\python.exe" "$root\scripts\calibrate.py" --project $p.Name *>&1 | Out-File -Append -Encoding utf8 $log
     }
 }
+foreach ($p in Get-ChildItem "$root\projects" -Directory) {
+    if (Test-Path "$($p.FullName)\monitor.yaml") {
+        "=== monitor $($p.Name) $(Get-Date -Format s)" | Out-File -Append -Encoding utf8 $log
+        & "$root\.venv\Scripts\python.exe" "$root\scripts\monitor.py" --project $p.Name *>&1 | Out-File -Append -Encoding utf8 $log
+    }
+}
+"=== site data $(Get-Date -Format s)" | Out-File -Append -Encoding utf8 $log
+& "$root\.venv\Scripts\python.exe" "$root\scripts\sync_site.py" *>&1 | Out-File -Append -Encoding utf8 $log
 "=== done $(Get-Date -Format s)" | Out-File -Append -Encoding utf8 $log

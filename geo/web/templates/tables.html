@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}טבלאות{% endblock %}
+{% block body %}
+<h1>טבלאות</h1>
+<p class="lead">המסד כמו שהוא. קריאה בלבד.</p>
+{% set about = {
+  'run': 'ריצה אחת: שאלה, מנוע, ספק וזמן, עם התשובה',
+  'batch': 'קבוצת ריצות שרצו יחד באותן הגדרות',
+  'citation': 'מקורות שהוצגו בתשובות',
+  'retrieval': 'עמודים שהמנוע קרא, גם כאלה שלא הוצגו',
+  'mention': 'מותגים שהוזכרו בטקסט התשובה',
+  'search_query': 'שאילתות החיפוש של המנוע',
+  'engine_entity': 'עסקים שהמנוע עצמו סימן'} %}
+<div class="tbl"><table>
+  <tbody>
+  {% for t in tables %}
+    <tr><td><a href="{{ url_for('table', name=t.name) }}" class="dom">{{ t.name }}</a></td>
+      <td class="muted">{{ about.get(t.name, '') }}</td><td class="n">{{ t.rows|num }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endblock %}

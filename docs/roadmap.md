@@ -1,78 +1,107 @@
-# Roadmap
+# מפת דרכים
 
-## V0 – measurement (current)
+<!-- הדשבורד קורא את הקובץ הזה. מבנה: "## V<מספר> – שם" לשלב (השלב הנוכחי מסומן "(נוכחי)"),
+"### צעד N – שם" לצעד, "- [ ]" / "- [x]" למשימה, "עליך:" בתחילת משימה של הבעלים, "- סגור כש:" לתנאי סיום.
+הגרסה הקודמת, לפני המעבר ללידים: docs/roadmap-before-leads.md -->
 
-Question V0 must answer: how many runs per intent are needed to detect a 10-point change
-in citation/mention rate for Hebrew questions, and at what monthly cost?
+## V0 – מדידה
 
-### Step 1 – smoke test (this week)
-- [ ] Owner: open a trial account with cloro (and optionally Bright Data), put keys in `.env`
-- [ ] Verify cloro accepts `country: "IL"` and Hebrew prompts (`python scripts/smoke_test.py --dry-check`)
-- [ ] Owner: replace the draft intents in `projects/tachles-mashkanta/intents.yaml` with 20 real ones,
-      3 variants each
-- [ ] Run `scripts/smoke_test.py --project tachles-mashkanta --provider cloro --reps 3` on 20 prompts
-- [ ] Check which fields actually come back (sources, searchQueries, model). Record in docs/providers.md
-- [x] Hand-written intent bank v1 (20 intents × 3 variants) from `intent_recipe.yaml`
-- [ ] Gemini generator (`scripts/generate_intents.py`, pulled forward from V1 at owner's request):
-      generate from the same recipe, compare with `--compare`. Needs `GEMINI_API_KEY`.
-      Done when: a generated bank passes the rule check and the owner has read the side-by-side.
-- Done when: raw responses for 20 prompts × 3 reps are in `data/geo.db` and the summary prints.
+הסתיים ב-2026-11-21. התשובה: ב-ChatGPT לתכלס משכנתא צריך 8 ימים לפני שינוי ו-8 אחרי כדי לזהות 10 נקודות. הפירוט ב-`docs/providers.md`.
 
-### Step 2 – provider checklist
-For each provider record in `docs/providers.md`:
-- engines, Israel/Hebrew support, is web search forced or natural, returns fan-out queries?,
-  returns model?, multi-turn support?, price per result, latency, failure rate.
-- [x] Implement `brightdata` adapter (it reports `web_search_triggered`, natural mode)
-- [ ] Owner: replace `BRIGHTDATA_API_KEY` in `.env` (currently a copy of the Gemini key), then run the 4-prompt ChatGPT comparison (`scripts/brightdata_compare.py`)
-- [ ] Run the same 20 prompts on both providers; compare overlap of cited domains
-- Done when: the table is filled for 2 providers.
+### צעד 1 – תשתית וכיול
+- [x] חיבור cloro, Bright Data ו-ScrapeLLM
+- [x] בנק שאלות v1: 20 שאלות × 3 נוסחים
+- [x] 5 סבבי כיול יומיים לשני האתרים
+- [x] פירוק הרעש: שאלה, יום וחזרה
+- [x] חישוב ריצות ועלות לבדיקה (ChatGPT, תכלס משכנתא)
+- [x] דשבורד מקומי
+- סגור כש: יודעים כמה ריצות צריך ובכמה זה עולה.
 
-### Step 3 – calibration (baseline)
-Calibration = a short, fixed experiment that measures how much answers vary on their own (noise), so that the
-regular checks later know how many runs they need. It is NOT the regular measurement; it sets it up.
-- Calibrate on each engine's PRIMARY provider (calibrating on one and measuring on another is useless).
-- Each provider+engine pair used for a series gets its own calibration. A new provider run in parallel with the
-  old one (rule 7) doubles as its calibration.
-- Targets: our site AND the big competitors. A site that is always 0 (tachles-mashkanta today) says nothing
-  about noise; competitors that do appear do. Conclusions then carry over to our site.
-- Repeat from time to time: on a schedule (e.g. quarterly) or when an engine changes (new model name, a jump).
-  After the first one, the regular checks keep the noise estimate updated (they repeat each prompt anyway).
-- [x] `scripts/calibrate.py` + `projects/<p>/calibration.yaml`: one round per day, 5 rounds,
-      ChatGPT + Gemini via brightdata (2 reps, all variants), Perplexity via scrapellm (1 rep, variant 1).
-      Cost for 5 rounds, both projects: ~1,380 Bright Data records (free tier 5K/month), ~345 ScrapeLLM credits.
-- [ ] Run rounds 1-5 (one per day). Round 1 done 2026-11-15 (299 runs, 0 failed after the "IL" casing fix).
-      First read (1 day only, rough): parties247 cited 22% ChatGPT / 33% Gemini; tachles-mashkanta read 1/106,
-      cited 0. Within-prompt noise is only ~10-30% of the variation on mortgage: WHICH question is asked matters
-      far more than repeating it. Lower-bound runs per arm for a 10-point change: ~150-380 depending on rate.
-- [ ] Rates per domain (our site + competitors), not only for our site
-- [ ] Estimator: rates with intervals per intent; variance split variant vs day vs run (simple ANOVA-style first)
-- [ ] Anchor panel: 10 intents in a domain we don't touch, run on the same schedule
-- Done when: we can state the runs needed for a 10-point MDE and the monthly cost.
+## V1 – הליד הראשון (נוכחי)
 
-### Step 4 – site signals
-- [ ] GSC connector (service account, daily snapshot into `site_signal`). Also export real queries to
-      `projects/<p>/sources/search_queries.txt` as seeds for the intent generator.
-- [ ] Cloudflare Worker that logs verified AI-bot requests (OAI-SearchBot, ChatGPT-User, PerplexityBot,
-      Claude-SearchBot ...) into the DB; verify by published IP ranges
-- [ ] Change log: the existing site-update loop writes a row before every change
+המטרה של כל הפרויקט מעכשיו: **לידים בתשלום לתכלס משכנתא.** מצב ב-2026-11-21 (28 ימים): 27 ביקורים, 0 לידים, אין עדיין יועץ. הסוכן של `admin.tachles-mashkanta.co.il` ממשיך לאסוף נתונים ולהציע שינויים לאתר. Arkenstone קורא ממנו בלבד ומוסיף את הצד של מנועי ה-AI.
 
-## Open question (future) – what do people actually ask AI chats?
-Google data (GSC, keyword volumes) shows what people type into Google. That is a hint, not the real
-distribution of questions asked to ChatGPT/Gemini. Owner decided (2026-11-15) not to invest in Google
-data now. Later candidates to look at, none chosen:
-- Fan-out queries and follow-up suggestions that engines return (cloro `searchQueries`, `followUpForm`)
-- AI-bot logs on our own sites (ChatGPT-User / Perplexity-User hit a page = a live user question needed it)
-- Panel / clickstream products that sell prompt volumes; public chat datasets (Hebrew subset)
-- An on-site chat or calculator search box on our own sites (questions in the user's own words)
-Done when: one source is chosen and tested against the hand-written intent bank.
+### צעד 1 – חיבור ובדיקה
+- [x] מחבר לקריאה בלבד לנתוני האתר (`scripts/sync_site.py`), רץ עם המשימה היומית
+- [x] דף "מה לתקן": איפה כל שאלה נתקעת, התיקון הבא, והאם שינויים עבדו
+- [x] הסרת ההבטחה "תוך יום עסקים" מהטופס (PR 22 באתר)
+- [x] PR 22 של הטופס מוזג (2026-11-21)
+- [x] חיבור מפתח הגישה ומשיכה ראשונה של נתוני האתר (2026-11-21)
+- [ ] עליך: לעבור על `projects/tachles-mashkanta/page_map.yaml` ולתקן את שיוך השאלות לדפים
+- [x] מדידה יומית של ChatGPT (60 שאלות, חזרה אחת, עד 2,000 רשומות בחודש), רצה עם המשימה היומית
+- [ ] לתקן את Clarity (שגיאת 504) ולהבין למה GA4 ונתוני האתר מראים מספר ביקורים שונה
+- סגור כש: דף "מה לתקן" מציג נתוני אתר אמיתיים ומתעדכן לבד כל יום.
 
-## V1 – diagnosis
-Pipeline-stage breakdown per intent (search triggered → retrieved → cited), fan-out ranking check,
-automated intents from profile, report.
+### צעד 2 – להופיע בגוגל
+- [x] לבדוק ב-Search Console אילו דפי כסף מאונדקסים (2026-11-22: 48 בגוגל, 4 מדריכים לא נסרקו, 0 קישורים חיצוניים)
+- [x] לבקש מגוגל לסרוק את 4 המדריכים שלא נסרקו ואת מדריך המחזור הראשי (2026-11-22)
+- [ ] לבדוק ב-2026-11-29 אם 4 המדריכים נכנסו לגוגל ואם המדריך הראשי נסרק מחדש
+- [ ] עליך: לפתוח Bing Webmaster ולהגיש את מפת האתר
+- [ ] לבחור 10 חיפושים שקרובים לליד (מחזור, עמלת פירעון, בחירת יועץ) ולחבר לכל אחד דף
+- [x] רשימת מקומות לקישורים ראשונים (`projects/tachles-mashkanta/link-targets.md`)
+- [ ] עליך: להשיג קישורים מ-3 אתרים אמיתיים לפי הרשימה, עד סוף ינואר 2027
+- [ ] לשפר את הדפים האלה
+- [ ] Cloudflare Worker שרושם ביקורים מאומתים של בוטי AI
+- סגור כש: לפחות 3 מתוך 10 החיפושים בעמוד הראשון של גוגל.
 
-## V2 – experiments
-Pre-registered experiments, random page assignment / diff-in-diff, hierarchical model,
-findings with expiry, promotion of findings across projects.
+### צעד 3 – 10 הלידים הראשונים
+- [ ] עליך: להביא אנשים שמתעניינים במחזור משכנתא, דרך פייסבוק וקבוצות רלוונטיות
+- [ ] עליך: כשנכנס הליד הראשון, למצוא יועץ ולתת לו אותו כדוגמה בחינם, בלי לעכב את החזרה ללקוח
+- [ ] עליך: לסכם עם היועץ מחיר לליד, מהו ליד שמשלמים עליו, וכמה לידים בחודש הוא יכול לקבל
+- [ ] לבדוק איפה מבקרים נושרים בדרך למחשבון ולטופס
+- [ ] לסמן לכל ליד אם היועץ קיבל, אם היה רלוונטי ואם שולם
+- סגור כש: 10 לידים נשלחו, ויודעים כמה מהם שולמו.
 
-## V3 – design partners, V4 – agency
-See business plan.
+### צעד 4 – החלטה על הערוץ
+- [ ] להשוות גוגל, פייסבוק ו-AI: ביקורים, לידים והכנסה
+- [ ] עליך: להחליט איפה משקיעים את 6–8 השעות בשבוע
+- סגור כש: כתוב איזה ערוץ מקבל עדיפות ולמה.
+
+## V2 – שאלות שמביאות כסף
+
+מודדים רק את מה שיכול להפוך לליד.
+
+### צעד 1 – דירוג השאלות
+- [ ] לדרג כל נושא לפי הסיכוי לליד (מחזור ובחירת יועץ לפני כללים כלליים)
+- [ ] לחבר כל נושא לדף הכסף שלו באתר
+- סגור כש: יש רשימה של 10–20 נושאים מדורגים, עם דף לכל אחד.
+
+### צעד 2 – בנק שאלות טבעי
+- [ ] לנסח את השאלות כמו שאדם אמיתי שואל צ'אט, בגרסת בנק חדשה
+- [ ] להיעזר בחיפושים האמיתיים מ-Search Console ובמחולל השאלות (`scripts/generate_intents.py`)
+- סגור כש: בנק חדש עובר את בדיקת הכללים וקראת אותו.
+
+### צעד 3 – מדידה יציבה
+- [ ] להגביל את Perplexity ל-5 בקשות בדקה, כדי שלא ייכשל
+- [ ] לברר למה Gemini השתנה באמצע הכיול (17–19 בנובמבר)
+- [ ] להוסיף לדשבורד התראה כשמנוע משתנה
+- [ ] לתקן את טעינת דף המדידה בזמן סבב פעיל
+- [ ] למדוד קו בסיס לבנק החדש
+- סגור כש: יש קו בסיס על הבנק החדש ב-ChatGPT וב-Gemini.
+
+## V3 – ניסוי ראשון
+
+### צעד 1 – תכנון
+- [ ] לבחור 5–10 דפי כסף לשינוי, ודפים דומים שלא משתנים
+- [ ] לרשום מראש מה משנים, למה, ומה ייחשב הצלחה
+- [ ] יומן שינויים: כל שינוי באתר נרשם לפני שהוא קורה
+- סגור כש: הניסוי כתוב ב-`projects/tachles-mashkanta/experiments/`.
+
+### צעד 2 – הרצה והחלטה
+- [ ] 8 ימים לפני, שינוי, 8 ימים אחרי
+- [ ] למדוד: נקרא → צוטט → הוזכר → ביקור → ליד
+- [ ] עליך: להחליט אם להרחיב לשאר הדפים או לעצור
+- סגור כש: יש ממצא כתוב עם טווח, והחלטה.
+
+## V4 – להגדיל
+
+### צעד 1 – מה שעבד, בכל האתר
+- [ ] להחיל את השינוי שעבד על שאר דפי הכסף
+- [ ] לחזק את דף הריבית היומית
+- [ ] להשיג אזכורים באתרים שהמנועים סומכים עליהם
+- [ ] לשפר את ההמרה מביקור מ-AI לליד
+- סגור כש: הגענו ליעד הלידים מ-V1.
+
+## מוקפא
+
+לא עובדים על זה עכשיו: מכירת Arkenstone ללקוחות, סוכנות, דשבורד ללקוחות, מודל היררכי, וכיול נוסף של Parties247. Parties247 נשאר רק כבדיקה שהמדידה עובדת.

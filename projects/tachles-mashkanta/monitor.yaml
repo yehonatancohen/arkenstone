@@ -1,0 +1,5 @@
+# Daily measurement, approved by the owner on 2026-11-21. Sizes come from calibration (docs/providers.md):
+# 60 prompts x 1 repeat, 8 days on each side of a change. Only ChatGPT, the one engine that shows what it read.
+max_runs_per_month: 2000   # about 1,860 in a 31-day month; a round that would pass this is not started
+engines:
+  chatgpt: {provider: brightdata, reps: 1, variants: all}

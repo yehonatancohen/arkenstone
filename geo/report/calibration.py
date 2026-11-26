@@ -20,7 +20,8 @@ from geo.parser.normalize import domain_of
 
 def _runs(conn, project: str, engine: str):
     return conn.execute(
-        "SELECT r.*, b.label FROM run r JOIN batch b ON b.id = r.batch_id WHERE b.project = ? AND b.label LIKE ? "
+        # never r.*: raw_json is ~2 MB per run
+        "SELECT r.id, r.prompt_id, r.intent_id, r.normalized_json, b.label FROM run r JOIN batch b ON b.id = r.batch_id WHERE b.project = ? AND b.label LIKE ? "
         "AND r.status = 'parsed'", (project, f"calib-{engine}-%")).fetchall()
 
 

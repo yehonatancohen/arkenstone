@@ -1,0 +1,24 @@
+# Which site page should answer each question in the bank, and how close the question is to a lead.
+# value: 3 = refinance or choosing an advisor, 2 = may lead there, 1 = general information.
+# page: null = the site has no page for it. DRAFT (Claude, 2026-11-21): owner to correct.
+questions:
+  advisor-recommend:           {page: /guides/eich-livchor-yoetz-mashkantaot/, value: 3}
+  refinance-service-recommend: {page: /, value: 3}
+  refinance-calculator:        {page: /, value: 3}
+  refinance-worth-it:          {page: /guides/matai-kedai-lemahzer/, value: 3}
+  advisor-vs-bank:             {page: /guides/mihzur-bli-yoetz/, value: 3}
+  advisor-cost:                {page: /guides/kama-ole-yoetz-mashkantaot/, value: 3}
+  refinance-process:           {page: /guides/mihzur-mashkanta/, value: 3}
+  refinance-eligibility:       {page: /guides/mihzur-mashkanta-nidcha/, value: 3}
+  early-repayment-calculator:  {page: /calculators/prepayment-fee/, value: 3}
+  offer-compare:               {page: null, value: 2}
+  payment-calculator:          {page: /calculators/monthly-payment/, value: 2}
+  eligibility-calculator:      {page: /calculators/how-much-mortgage/, value: 2}
+  prime-vs-fixed:              {page: /guides/maslulei-mashkanta/, value: 2}
+  mortgage-mix:                {page: /guides/maslulei-mashkanta/, value: 2}
+  current-rates:               {page: /ribit-mashkanta-hayom/, value: 2}
+  mortgage-info-site:          {page: /guides/, value: 1}
+  purchase-costs:              {page: /calculators/upfront-costs/, value: 1}
+  first-mortgage-steps:        {page: null, value: 1}
+  down-payment-ltv:            {page: /questions/kama-hon-atzmi-ledira/, value: 1}
+  investment-property:         {page: null, value: 1}

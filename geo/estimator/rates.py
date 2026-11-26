@@ -7,6 +7,12 @@ from __future__ import annotations
 
 import math
 
+# The V0 question's settings, in one place (the dashboard shows them).
+MDE = 0.10      # smallest change we want to detect: 10 percentage points
+ALPHA = 0.05    # significance: chance of calling a change when there is none
+POWER = 0.80    # chance of catching a real change of MDE
+CI = 0.95       # width of every reported interval (Wilson)
+
 
 def wilson(successes: int, n: int, z: float = 1.96) -> tuple[float, float, float]:
     if n == 0:
@@ -18,7 +24,7 @@ def wilson(successes: int, n: int, z: float = 1.96) -> tuple[float, float, float
     return (p, max(0.0, center - half), min(1.0, center + half))
 
 
-def runs_for_mde(p0: float, mde: float = 0.10, alpha: float = 0.05, power: float = 0.8) -> int:
+def runs_for_mde(p0: float, mde: float = MDE, alpha: float = ALPHA, power: float = POWER) -> int:
     """Runs per arm to detect a change of `mde` from baseline rate p0 (two-proportion test).
     Ignores clustering by variant/day, so it is a LOWER bound until variance decomposition exists."""
     from statistics import NormalDist

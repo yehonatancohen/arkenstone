@@ -6,4 +6,5 @@ data/
 .DS_Store
 .claude/settings.local.json
 .claude/roadmap-focus.json
+.claude/worktrees/
 .pytest_cache/

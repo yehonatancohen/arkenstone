@@ -11,6 +11,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+web = ["flask>=3"]   # local dashboard: python scripts/dashboard.py
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -21,3 +22,6 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 include = ["geo*"]
+
+[tool.setuptools.package-data]
+"geo.web" = ["templates/*.html", "static/*"]

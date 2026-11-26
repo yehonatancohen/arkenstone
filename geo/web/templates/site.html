@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% from "_m.html" import rate %}
+{% block title %}מה לתקן · {{ p.cfg.name }}{% endblock %}
+{% block body %}
+<h1>מה לתקן</h1>
+<p class="lead">{{ p.cfg.name }}: איפה כל שאלה נתקעת בדרך לליד, ומה הצעד הבא.</p>
+
+{% if not r.connected %}
+<div class="card" style="margin-bottom:24px">
+  <h3>נתוני האתר עוד לא מחוברים <span class="pill warn">חסר מפתח</span></h3>
+  <p class="small">להוסיף ל־<code dir="ltr">.env</code> את <code dir="ltr">CF_ACCESS_CLIENT_ID</code> ו־<code dir="ltr">CF_ACCESS_CLIENT_SECRET</code>, ואז להריץ <code dir="ltr">python scripts/sync_site.py</code>. בינתיים מוצגים רק נתוני ChatGPT.</p>
+</div>
+{% else %}
+<div class="funnel-cards">
+  <div class="card"><div class="small muted">ביקורים</div><b class="big">{{ r.totals.sessions }}</b></div>
+  <div class="card"><div class="small muted">הגיעו לתוצאה</div><b class="big">{{ r.funnel.get('result_view', 0) }}</b></div>
+  <div class="card"><div class="small muted">ראו טופס</div><b class="big">{{ r.funnel.get('lead_gate_view', 0) }}</b></div>
+  <div class="card"><div class="small muted">לידים</div><b class="big">{{ r.totals.leads }}</b></div>
+</div>
+<p class="hint" style="margin-top:10px">{{ r.range[0] }} עד {{ r.range[1] }} · עודכן {{ r.synced }}{% if r.stale %} · <span style="color:var(--warn)">לא עודכן: {{ r.stale|join(', ') }}</span>{% endif %}</p>
+{% endif %}
+<p class="hint">מדידת ChatGPT יומית: {% if r.monitor.days %}{% if r.monitor.days == 1 %}יום אחד{% else %}{{ r.monitor.days }} ימים{% endif %} · אחרונה {{ r.monitor.last }}{% else %}עוד לא רצה{% endif %}</p>
+
+<h2>חמשת התיקונים הבאים</h2>
+<p class="hint">השאלות הקרובות ביותר לליד קודם.</p>
+<div class="card fixes">
+{% for q in r.top %}{{ fix(q) }}{% else %}<p class="unk">אין מה לתקן כרגע</p>{% endfor %}
+</div>
+{% if r.rest %}
+<details class="more"><summary>עוד {{ r.rest|length }} שאלות</summary>
+  <div class="card fixes">{% for q in r.rest %}{{ fix(q) }}{% endfor %}</div>
+</details>
+{% endif %}
+
+<h2>האם השינויים עבדו?</h2>
+<p class="hint">לפני ואחרי כל שינוי באתר, ב־ChatGPT. צריך לפחות {{ r.min_days }} ימי מדידה בכל צד.</p>
+{% if r.changes %}
+<div class="tbl"><table>
+  <thead><tr><th>שינוי</th><th>עלה</th><th>ChatGPT קרא</th><th>ChatGPT ציטט</th><th>מצב</th></tr></thead>
+  <tbody>
+  {% for c in r.changes %}
+    <tr>
+      <td title="{{ c.description }}"><span class="dom">{{ c.page or 'כל האתר' }}</span></td>
+      <td class="small muted">{{ c.shipped }}</td>
+      <td>{{ moved(c.read) }}</td>
+      <td>{{ moved(c.cited) }}</td>
+      <td>{% if c.status == 'no_question' %}<span class="pill off">אין שאלה שבודקת</span>
+        {% elif c.status == 'waiting' %}<span class="pill off">{{ c.days_before }} ימים לפני · {{ c.days_after }} אחרי</span>
+        {% elif c.overlap %}<span class="pill warn">{{ c.overlap }} שינויים באותו זמן</span>
+        {% else %}<span class="pill good">נמדד</span>{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% else %}<p class="unk">עוד אין יומן שינויים. הוא יופיע אחרי החיבור.</p>{% endif %}
+{% endblock %}
+
+{% macro fix(q) %}
+<div class="fix">
+  <div class="fix__head"><span class="pill {{ 'accent' if q.value == 3 else 'off' }}">{{ 'קרוב לליד' if q.value == 3 else ('אולי ליד' if q.value == 2 else 'מידע') }}</span>
+    <b>{{ q.question }}</b></div>
+  <div class="fix__what"><span class="pill warn">{{ q.label }}</span> {{ q.fix }}{% if q.pr %} <a href="{{ q.pr }}">יש הצעה שמחכה לאישור</a>{% endif %}</div>
+  <div class="small muted">
+    {% if q.page %}<span class="dom">{{ q.page }}</span>{% endif %}
+    {% if q.google and q.google.impressions %} · גוגל: מקום {{ q.google.position|round|int }}, {{ q.google.impressions }} חשיפות{% endif %}
+    · ChatGPT קרא את האתר ב־{{ q.read.hits }}/{{ q.read.n }}
+    {% if q.rival %} · מצוטט במקומנו: <span class="dom">{{ q.rival }}</span>{% endif %}
+  </div>
+</div>
+{% endmacro %}
+
+{% macro moved(m) %}
+{% if not m %}<span class="unk">—</span>
+{% else %}{{ m.before.hits }}/{{ m.before.n }} ← {{ m.after.hits }}/{{ m.after.n }}
+  {% if m.diff.verdict == 'up' %}<span class="pill good">עלה</span>{% elif m.diff.verdict == 'down' %}<span class="pill warn">ירד</span>{% else %}<span class="pill off">לא ברור</span>{% endif %}
+{% endif %}
+{% endmacro %}

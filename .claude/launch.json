@@ -1,0 +1,12 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "dashboard",
+      "runtimeExecutable": ".venv/Scripts/python.exe",
+      "runtimeArgs": ["scripts/dashboard.py", "--port", "8050"],
+      "env": {"PYTHONIOENCODING": "utf-8"},
+      "port": 8050
+    }
+  ]
+}

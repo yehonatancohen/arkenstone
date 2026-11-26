@@ -1,0 +1,24 @@
+{# shared bits #}
+
+{# a rate with its 95% interval and a bar. r = {'p','lo','hi','hits','n'} or None (= not exposed by the engine) #}
+{% macro rate(r, me=False) -%}
+  {%- if r is none -%}<span class="unk" title="המנוע לא חושף את זה">לא ידוע</span>
+  {%- elif r.p is none -%}<span class="unk">—</span>
+  {%- else -%}
+  <div class="rate {{ 'me' if me }} {{ 'zero' if not r.hits }}" title="{{ r.hits }} מתוך {{ r.n }} ריצות">
+    <b>{{ r.p|pct }}</b>
+    <div class="bar"><i style="width: {{ 100 * r.p }}%"></i></div>
+    <span class="ci">{{ r.lo|pct }}–{{ r.hi|pct }}</span>
+  </div>
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro chev() -%}
+<svg class="chev" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M7.5 2.5 4 6l3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+{%- endmacro %}
+
+{% macro yesno(v, yes, no) -%}
+  {%- if v is none -%}<span class="pill off">לא ידוע</span>
+  {%- elif v -%}<span class="pill good">{{ yes }}</span>
+  {%- else -%}<span class="pill off">{{ no }}</span>{%- endif -%}
+{%- endmacro %}

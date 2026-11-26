@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% from "_m.html" import yesno %}
+{% block title %}תשובות{% endblock %}
+{% block body %}
+<p class="small"><a href="{{ url_for('questions', pid=p.id) }}">כל השאלות של {{ p.cfg.name }}</a></p>
+<h1>{{ prompt }}</h1>
+<p class="lead">{{ total }} תשובות</p>
+{% if engines|length > 1 %}
+<div class="tabs">
+  <a href="{{ url_for('answers', pid=p.id, q=prompt) }}" class="{{ 'on' if not sel }}">הכל</a>
+  {% for e in engines %}<a href="{{ url_for('answers', pid=p.id, q=prompt, engine=e) }}" class="{{ 'on' if sel == e }}">{{ e|eng }}</a>{% endfor %}
+</div>
+{% endif %}
+<div class="card">
+{% for r in rows %}
+  <div class="ans">
+    <div class="meta"><b>{{ r.engine|eng }}</b>{{ r.at[8:10] }}/{{ r.at[5:7] }} {{ r.at[11:16] }}<br>{{ r.provider }}</div>
+    <div>
+      <div class="pills" style="margin-bottom:6px">{{ yesno(r.cited, 'צוטטנו', 'לא צוטטנו') }}{{ yesno(r.named, 'הוזכרנו', 'לא הוזכרנו') }}{% if r.read is not none and r.read and not r.cited %}<span class="pill warn">נקרא ולא צוטט</span>{% endif %}</div>
+      <div class="txt">{{ r.snippet }}{% if r.snippet|length >= 240 %}… {% endif %}<a href="{{ url_for('run', run_id=r.id) }}">לתשובה המלאה</a></div>
+    </div>
+  </div>
+{% else %}
+  <p class="unk">אין תשובות לשאלה הזו.</p>
+{% endfor %}
+</div>
+{% endblock %}

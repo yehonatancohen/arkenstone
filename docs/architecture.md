@@ -14,6 +14,7 @@
 | `geo/intents` | Profile + GSC + competitors → intents → prompt variants (LLM, human-approved) | V1 (manual in V0) |
 | `geo/planner` | Which runs to execute this cycle, adaptive sampling under a budget | V1 |
 | `geo/report` | Human-readable output | V1 |
+| `geo/web` | Local read-only dashboard (Flask): roadmap, providers + calibration, client vs competitors, tables | V0 (owner request) |
 | diagnosis / experiments / executor | Pipeline-stage diagnosis, pre-registered experiments, site changes | V2+ |
 
 ## Run lifecycle

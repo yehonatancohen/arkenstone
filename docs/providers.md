@@ -165,9 +165,27 @@ Account became active a few minutes after "Customer is not active" (HTTP 400): a
 - Gemini (10 prompts): answer, citations (0-7), model "Flash-Lite". No raw stream, no search flag -> read unknown;
   2 mortgage prompts had no sources at all (answered from memory? cannot tell).
 
+### 2026-11-15: calibration round 1 (moved here from the roadmap)
+Plan: `scripts/calibrate.py` + `projects/<p>/calibration.yaml`, ~1,380 Bright Data records and ~345 ScrapeLLM credits
+for 5 rounds, both projects. Round 1: 299 runs, 0 failed after the "IL" casing fix. First read (1 day only, rough):
+parties247 cited 22% ChatGPT / 33% Gemini; tachles-mashkanta read 1/106, cited 0. Within-prompt noise is only
+~10-30% of the variation on mortgage: WHICH question is asked matters far more than repeating it. Lower-bound runs
+per arm for a 10-point change: ~150-380 depending on rate. Live numbers: the dashboard's measurement page.
+
 ## ScrapeLLM (docs read 2026-11-15, docs.scrapellm.com; adapter `geo/collector/adapters/scrapellm.py`)
 Async only: `POST /scrapers/{engine}/jobs?prompt&country&bypass_cache=true` -> job_id, `GET /jobs/{id}` (no auth).
 `bypass_cache=true` always: a cached answer would hide noise. Sync GET times out at 180 s on Grok (504, 10/10).
 - Perplexity (10 prompts, IL): 10/10 ok, ~10 s, 5-10 sources each, related questions. No queries, model, read list.
   Neither site appeared in any answer. Top sources: mako, tickchak, timeout, my-mashkanta, calcalist.
 - Grok: 4/10 ok via jobs (rest "Scraper did not respond in time"). When ok: 18-36 web sources + X posts.
+
+### 2026-11-21: calibration result (5 rounds, 15–19 Nov)
+
+Design: before/after on the same questions, same provider and engine, MDE 10 points, alpha 5%, power 80%. Code: `geo/estimator/variance.py`.
+
+- **ChatGPT, tachles-mashkanta:** 60 questions × 1 repeat × 8 days per side = 1,025 records per test with the observed 6% of runs without citations (~$1.54, inside the free tier). Based on the noisiest of 3 sites (kolzchut). The direct check on the 5 daily rates gives 7 days, 95% range 3–60: 5 days cannot pin down day noise.
+- **Day noise dominates:** doubling repeats saves one day (8 → 7) and nearly doubles the runs. Use 1 repeat.
+- **Gemini: no number.** The series changed during calibration: distinct cited sites per answer went 1.6 → 2.9 (17 Nov) → 4.8 (19 Nov), and on 19 Nov the model label became "בחירה אוטומטית" instead of Flash-Lite. Cause not established (engine or Bright Data).
+- **Perplexity: no number.** One repeat only, so noise types cannot be separated. The 18 failures on tachles were our own rate: `scrapellm 429: max 5 request(s) per minute`, not provider instability.
+- **parties247: no number.** Only 3 intents (9 prompts).
+- tachles-mashkanta itself was cited 0 times on ChatGPT and Gemini, so the noise is measured on competitors.

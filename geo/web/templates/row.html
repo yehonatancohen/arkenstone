@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}{{ name }} {{ rowid }}{% endblock %}
+{% block body %}
+<p class="small"><a href="{{ url_for('table', name=name) }}">חזרה לטבלה <span class="ltr">{{ name }}</span></a>
+{% if name == 'run' %} · <a href="{{ url_for('run', run_id=row['id']) }}">תצוגה נוחה</a>{% endif %}</p>
+<h1><span class="dom" style="font-size:inherit">{{ name }} #{{ rowid }}</span></h1>
+<div class="tbl" style="margin-top:20px"><table>
+  {% for c in cols %}
+    {% set n = row['_len_' ~ c] %}
+    <tr><th><span class="ltr">{{ c }}</span></th>
+      <td class="cell" style="max-width:none">
+        {% if row[c] is none %}<span class="muted">—</span>
+        {% elif c == 'raw_json' %}
+          <a href="{{ url_for('run_raw', run_id=row['id']) }}">הורדה</a> <span class="small muted">({{ (n / 1024 / 1024)|round(1) }} MB)</span>
+        {% elif c.endswith('_json') %}<pre class="raw">{{ row[c] }}</pre>
+        {% else %}<span dir="auto">{{ row[c] }}</span>{% endif %}
+      </td></tr>
+  {% endfor %}
+</table></div>
+{% endblock %}
