@@ -11,7 +11,7 @@ questions:
   refinance-process:           {page: /guides/mihzur-mashkanta/, value: 3}
   refinance-eligibility:       {page: /guides/mihzur-mashkanta-nidcha/, value: 3}
   early-repayment-calculator:  {page: /calculators/prepayment-fee/, value: 3}
-  offer-compare:               {page: null, value: 2}
+  offer-compare:               {page: /calculators/offer-compare/, value: 2}  # live 2026-12-08
   payment-calculator:          {page: /calculators/monthly-payment/, value: 2}
   eligibility-calculator:      {page: /calculators/how-much-mortgage/, value: 2}
   prime-vs-fixed:              {page: /guides/maslulei-mashkanta/, value: 2}
