@@ -256,3 +256,56 @@ def test_questions_pages(empty_db):
     for p in data.projects():
         assert client.get(f"/questions/{p['id']}").status_code == 200
         assert client.get(f"/questions/{p['id']}/answers?q=x").status_code == 200
+
+
+def test_client_report_includes_monitor_runs_on_primary_provider_only(tmp_path):
+    data._cache.clear()
+    path = tmp_path / "geo.db"
+    conn = db.connect(str(path))
+    proj = data.project("tachles-mashkanta")
+    pid, cfg = proj["id"], proj["cfg"]
+    engine = "chatgpt"
+    primary = proj["plan"]["engines"][engine]["provider"]
+
+    # 1 calibration day (0 hits) + 1 monitor day on primary provider (1 hit) + 1 monitor day on foreign provider (ignored)
+    b_cal = db.create_batch(conn, pid, f"calib-{engine}-2026-11-15", {})
+    conn.execute("UPDATE batch SET label = ? WHERE id = ?", (f"calib-{engine}-2026-11-15", b_cal))
+    r1 = db.plan_run(conn, RunRequest(project=pid, intent_id="current-rates", prompt_id="cr-0", prompt="ריבית", engine=engine), primary, "2", b_cal)
+    db.set_status(conn, r1, "parsed", normalized_json=json.dumps({"answer_text": "תשובה", "web_search_triggered": True, "sources": [], "retrieved": []}))
+
+    b_mon = db.create_batch(conn, pid, f"monitor-{engine}-2026-12-09", {})
+    conn.execute("UPDATE batch SET label = ? WHERE id = ?", (f"monitor-{engine}-2026-12-09", b_mon))
+    r2 = db.plan_run(conn, RunRequest(project=pid, intent_id="current-rates", prompt_id="cr-0", prompt="ריבית", engine=engine), primary, "2", b_mon)
+    norm_hit = {"answer_text": cfg["name"], "web_search_triggered": True, "sources": [{"url": f"https://{cfg['domain']}/ribit-mashkanta-hayom/", "domain": cfg["domain"]}], "retrieved": [{"url": f"https://{cfg['domain']}/ribit-mashkanta-hayom/", "domain": cfg["domain"]}]}
+    db.set_status(conn, r2, "parsed", normalized_json=json.dumps(norm_hit, ensure_ascii=False))
+    conn.execute("INSERT INTO retrieval VALUES (?,?,?,?,?,?,?,?)", (r2, cfg["domain"], f"https://{cfg['domain']}/ribit-mashkanta-hayom/", 1, 1, 1, "ריבית", None))
+    conn.execute("INSERT INTO citation VALUES (?,?,?,?,?)", (r2, cfg["domain"], f"https://{cfg['domain']}/ribit-mashkanta-hayom/", 1, 1))
+
+    b_foreign = db.create_batch(conn, pid, f"monitor-{engine}-2026-12-10", {})
+    conn.execute("UPDATE batch SET label = ? WHERE id = ?", (f"monitor-{engine}-2026-12-10", b_foreign))
+    r3 = db.plan_run(conn, RunRequest(project=pid, intent_id="current-rates", prompt_id="cr-0", prompt="ריבית", engine=engine), "other_provider", "2", b_foreign)
+    db.set_status(conn, r3, "parsed", normalized_json=json.dumps(norm_hit, ensure_ascii=False))
+    conn.commit()
+    conn.close()
+
+    rep = data.client_report(data.connect_ro(path), proj)
+    e = next(x for x in rep["engines"] if x["engine"] == engine)
+    assert e["runs"] == 2 and e["calib_days"] == 1 and e["monitor_days"] == 1
+    assert e["recent_cited"]["hits"] == 1 and e["recent_cited"]["n"] == 2
+
+    html = create_app(path).test_client().get(f"/client/{pid}").get_data(as_text=True)
+    assert "ימי מעקב יומי" in html and "מגמה יומית" in html
+
+
+def test_site_loop_alt_pages_and_manual_changes():
+    from geo.report import site_loop as s
+    bank = {"intents": [{"id": "elig", "prompts": ["כמה משכנתא"]}]}
+    pm = {
+        "questions": {"elig": {"page": "/calculators/how-much-mortgage/", "alt_pages": ["/en/mortgage-eligibility-israel/"], "value": 2}},
+        "manual_changes": [{"id": "m1", "page": "/en/mortgage-eligibility-israel/", "shippedAt": "2026-12-09 22:00:00", "description": "EN page"}],
+    }
+    runs = [{"intent": "elig", "day": "2026-12-10", "read": {"/en/mortgage-eligibility-israel/"}, "cited": False, "others": set()}]
+    qs = s.questions(runs, pm, bank, metrics={"gsc": [], "pages": []}, changes=[])
+    assert qs[0]["stage"] == "read_not_cited"   # recognized via alt_pages rather than "wrong_page"
+    ev = s.evaluate(runs, pm, changes=[])
+    assert len(ev) == 1 and ev[0]["id"] == "m1" and ev[0]["status"] == "waiting"

@@ -1,24 +1,56 @@
 # Which site page should answer each question in the bank, and how close the question is to a lead.
-# value: 3 = refinance or choosing an advisor, 2 = may lead there, 1 = general information.
-# page: null = the site has no page for it. DRAFT (Claude, 2026-11-21): owner to correct.
+# value: 3 = refinance, offer comparison, or choosing an advisor, 2 = may lead there, 1 = general information.
+# page: null = the site has no dedicated Hebrew page for it yet.
+# alt_pages: English (/en/...) or secondary Q&A/guide URLs that also answer this intent when ChatGPT searches in English.
 questions:
   advisor-recommend:           {page: /guides/eich-livchor-yoetz-mashkantaot/, value: 3}
-  refinance-service-recommend: {page: /, value: 3}
-  refinance-calculator:        {page: /, value: 3}
-  refinance-worth-it:          {page: /guides/matai-kedai-lemahzer/, value: 3}
-  advisor-vs-bank:             {page: /guides/mihzur-bli-yoetz/, value: 3}
-  advisor-cost:                {page: /guides/kama-ole-yoetz-mashkantaot/, value: 3}
-  refinance-process:           {page: /guides/mihzur-mashkanta/, value: 3}
+  refinance-service-recommend: {page: /, alt_pages: [/guides/eich-livchor-yoetz-mashkantaot/], value: 3}
+  refinance-calculator:        {page: /, alt_pages: [/guides/eich-livchor-machshevon-mashkanta/, /en/mortgage-refinance-israel/], value: 3}
+  refinance-worth-it:          {page: /guides/matai-kedai-lemahzer/, alt_pages: [/, /en/mortgage-refinance-israel/], value: 3}
+  advisor-vs-bank:             {page: /guides/mihzur-bli-yoetz/, alt_pages: [/en/mortgage-refinance-israel/], value: 3}
+  advisor-cost:                {page: /guides/kama-ole-yoetz-mashkantaot/, alt_pages: [/en/mortgage-refinance-israel/], value: 3}
+  refinance-process:           {page: /guides/mihzur-mashkanta/, alt_pages: [/en/mortgage-refinance-israel/], value: 3}
   refinance-eligibility:       {page: /guides/mihzur-mashkanta-nidcha/, value: 3}
-  early-repayment-calculator:  {page: /calculators/prepayment-fee/, value: 3}
-  offer-compare:               {page: /calculators/offer-compare/, value: 2}  # live 2026-12-08
-  payment-calculator:          {page: /calculators/monthly-payment/, value: 2}
-  eligibility-calculator:      {page: /calculators/how-much-mortgage/, value: 2}
-  prime-vs-fixed:              {page: /guides/maslulei-mashkanta/, value: 2}
-  mortgage-mix:                {page: /guides/maslulei-mashkanta/, value: 2}
-  current-rates:               {page: /ribit-mashkanta-hayom/, value: 2}
-  mortgage-info-site:          {page: /guides/, value: 1}
-  purchase-costs:              {page: /calculators/upfront-costs/, value: 1}
-  first-mortgage-steps:        {page: null, value: 1}
-  down-payment-ltv:            {page: /questions/kama-hon-atzmi-ledira/, value: 1}
-  investment-property:         {page: null, value: 1}
+  early-repayment-calculator:  {page: /calculators/prepayment-fee/, alt_pages: [/questions/kama-ole-mihzur-mashkanta/, /en/mortgage-refinance-israel/], value: 3}
+  offer-compare:               {page: /calculators/offer-compare/, value: 3}  # live 2026-12-08, LeadGate live 2026-12-09
+  payment-calculator:          {page: /calculators/monthly-payment/, alt_pages: [/questions/hachzar-hodshi-mashkanta-million/, /questions/ribit-mashkanta-memutza/, /en/mortgage-rates-israel/], value: 2}
+  eligibility-calculator:      {page: /calculators/how-much-mortgage/, alt_pages: [/questions/kama-mashkanta-im-maskoret/, /en/mortgage-eligibility-israel/], value: 2}
+  prime-vs-fixed:              {page: /guides/maslulei-mashkanta/, alt_pages: [/ribit-mashkanta-hayom/, /en/mortgage-refinance-israel/], value: 2}
+  mortgage-mix:                {page: /guides/maslulei-mashkanta/, alt_pages: [/ribit-mashkanta-hayom/], value: 2}
+  current-rates:               {page: /ribit-mashkanta-hayom/, alt_pages: [/questions/ribit-mashkanta-memutza/, /en/mortgage-rates-israel/], value: 2}
+  mortgage-info-site:          {page: /guides/, alt_pages: [/questions/], value: 1}
+  purchase-costs:              {page: /calculators/upfront-costs/, alt_pages: [/questions/kama-hon-atzmi-ledira/, /en/apartment-purchase-costs-israel/], value: 1}
+  first-mortgage-steps:        {page: null, alt_pages: [/en/mortgage-eligibility-israel/], value: 1}
+  down-payment-ltv:            {page: /questions/kama-hon-atzmi-ledira/, alt_pages: [/en/mortgage-eligibility-israel/], value: 1}
+  investment-property:         {page: null, alt_pages: [/en/apartment-purchase-costs-israel/, /guides/mas-rechisha-dira-shniya/], value: 1}
+
+# Shipped GEO changes pushed directly to master (outside tachles-admin's PR loop) so /site/ tracks their 8-day window.
+manual_changes:
+  - id: manual-2026-12-07-rates-boi-checker
+    page: /ribit-mashkanta-hayom/
+    shippedAt: "2026-12-07 21:16:00"
+    description: "הוספת ריבית בנק ישראל ופריים בראש עמוד הריביות + בודק 'האם הריבית שהציעו לי טובה?' ודוגמה מחושבת."
+  - id: manual-2026-12-08-en-rates
+    page: /en/mortgage-rates-israel/
+    shippedAt: "2026-12-08 08:34:00"
+    description: "עמוד ריביות משכנתא באנגלית (/en/mortgage-rates-israel/) מאותם קובצי נתונים לתפיסת תתי-חיפושים באנגלית של ChatGPT."
+  - id: manual-2026-12-08-offer-compare
+    page: /calculators/offer-compare/
+    shippedAt: "2026-12-08 08:41:00"
+    description: "מחשבון השוואת שתי הצעות משכנתא (/calculators/offer-compare/) כולל הצמדה למדד וקישור שיתוף (+ טופס לידים)."
+  - id: manual-2026-12-08-which-calculator-guide
+    page: /guides/eich-livchor-machshevon-mashkanta/
+    shippedAt: "2026-12-08 08:41:00"
+    description: "מדריך השוואת מחשבוני משכנתא (7 בדיקות שמחשבון חייב לחשב)."
+  - id: manual-2026-12-09-en-eligibility
+    page: /en/mortgage-eligibility-israel/
+    shippedAt: "2026-12-09 22:07:00"
+    description: "עמוד זכאות, LTV, יחס החזר וצעדים למשכנתא ראשונה באנגלית (/en/mortgage-eligibility-israel/)."
+  - id: manual-2026-12-09-en-purchase-costs
+    page: /en/apartment-purchase-costs-israel/
+    shippedAt: "2026-12-09 22:07:00"
+    description: "עמוד מס רכישה ועלויות רכישה באנגלית לדירה יחידה מול דירה להשקעה (/en/apartment-purchase-costs-israel/)."
+  - id: manual-2026-12-09-en-refinance
+    page: /en/mortgage-refinance-israel/
+    shippedAt: "2026-12-09 22:07:00"
+    description: "עמוד מחזור משכנתא באנגלית: עמלת פירעון מוקדם, פריים מול קבועה ויועץ מול בנק (/en/mortgage-refinance-israel/)."

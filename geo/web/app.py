@@ -34,7 +34,11 @@ def create_app(db_path=None) -> Flask:
 
     @app.template_filter("pct")
     def pct(x, digits=0):
-        return f"{x * 100:.{digits}f}%" if _ok(x) else "—"
+        if not _ok(x):
+            return "—"
+        if digits == 0 and 0 < x < 0.01:
+            return f"{x * 100:.1f}%"
+        return f"{x * 100:.{digits}f}%"
 
     @app.template_filter("ci")
     def ci(r):

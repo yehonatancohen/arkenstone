@@ -62,6 +62,7 @@
   <div class="fix__what"><span class="pill warn">{{ q.label }}</span> {{ q.fix }}{% if q.pr %} <a href="{{ q.pr }}">יש הצעה שמחכה לאישור</a>{% endif %}</div>
   <div class="small muted">
     {% if q.page %}<span class="dom">{{ q.page }}</span>{% endif %}
+    {% if q.alt_pages %}{% if q.page %} · {% endif %}גם: {% for ap in q.alt_pages %}<span class="dom">{{ ap }}</span>{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}
     {% if q.google and q.google.impressions %} · גוגל: מקום {{ q.google.position|round|int }}, {{ q.google.impressions }} חשיפות{% endif %}
     · ChatGPT קרא את האתר ב־{{ q.read.hits }}/{{ q.read.n }}
     {% if q.rival %} · מצוטט במקומנו: <span class="dom">{{ q.rival }}</span>{% endif %}

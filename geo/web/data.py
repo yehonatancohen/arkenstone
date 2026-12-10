@@ -79,7 +79,8 @@ def projects(root: Path = ROOT) -> list[dict]:
         if not cfg:
             continue
         bank = _yaml(d / "intents.yaml") or {}
-        out.append({"id": d.name, "cfg": cfg, "plan": _yaml(d / "calibration.yaml"), "bank": bank,
+        out.append({"id": d.name, "cfg": cfg, "plan": _yaml(d / "calibration.yaml"),
+                    "monitor": _yaml(d / "monitor.yaml"), "bank": bank,
                     "page_map": _yaml(d / "page_map.yaml")})
     return out
 
@@ -408,10 +409,13 @@ def engine_summary(noise_by_engine: dict, domain: str) -> dict[str, dict]:
 
 # ---------- client page: our site vs competitors ----------
 
-def _calib_runs(conn, pid: str, engine: str):
+def _client_runs(conn, pid: str, engine: str, provider: str):
+    """Calibration + daily monitor batches on the engine's primary provider only (rules 4 & 7: never fold in
+    exploration runs from another provider or surface)."""
     return conn.execute(
         "SELECT r.id, r.intent_id, r.prompt_id, r.normalized_json, b.label FROM run r JOIN batch b ON b.id = r.batch_id "
-        "WHERE b.project = ? AND b.label LIKE ? AND r.status = 'parsed'", (pid, f"calib-{engine}-%")).fetchall()
+        "WHERE b.project = ? AND (b.label LIKE ? OR b.label LIKE ?) AND r.provider = ? AND r.status = 'parsed'",
+        (pid, f"calib-{engine}-%", f"monitor-{engine}-%", provider)).fetchall()
 
 
 def client_report(conn, p: dict) -> dict:
@@ -426,16 +430,23 @@ def _client_report(conn, p: dict) -> dict:
     entities = {my_name: cfg.get("aliases") or [my_name],
                 **{c["name"]: c.get("aliases") or [c["name"]] for c in cfg.get("competitors") or []}}
     intents = {it["id"]: it for it in (p["bank"].get("intents") or [])}
-    engines = list(((p["plan"] or {}).get("engines") or {}).keys())
-    out ={"engines": [], "brands": brands, "focus": focus}
+    plan_engines = (p["plan"] or {}).get("engines") or {}
+    mon_engines = (p.get("monitor") or {}).get("engines") or {}
+    engines = list(dict.fromkeys([*plan_engines.keys(), *mon_engines.keys()]))
+    out = {"engines": [], "brands": brands, "focus": focus}
     for e in engines:
-        rows = _calib_runs(conn, p["id"], e)
+        provider = (plan_engines.get(e) or mon_engines.get(e) or {}).get("provider")
+        rows = _client_runs(conn, p["id"], e, provider) if provider else []
         if not rows:
             out["engines"].append({"engine": e, "runs": 0})
             continue
-        batch_ids = [r["id"] for r in conn.execute("SELECT id FROM batch WHERE project = ? AND label LIKE ?",
-                                                    (p["id"], f"calib-{e}-%"))]
+        batch_ids = [r["id"] for r in conn.execute(
+            "SELECT DISTINCT b.id FROM batch b JOIN run r ON r.batch_id = b.id "
+            "WHERE b.project = ? AND (b.label LIKE ? OR b.label LIKE ?) AND r.provider = ? AND r.status = 'parsed'",
+            (p["id"], f"calib-{e}-%", f"monitor-{e}-%", provider))]
         fun = funnel.build(conn, batch_ids, me).get(e)
+        calib_days = {day_of(r["label"]) for r in rows if r["label"].startswith(f"calib-{e}-")}
+        monitor_days = {day_of(r["label"]) for r in rows if r["label"].startswith(f"monitor-{e}-")}
         ids = [r["id"] for r in rows]
         engine_named_us: set[str] = set()  # runs where the engine itself tagged our business as an entity
         for chunk in range(0, len(ids), 500):
@@ -502,9 +513,14 @@ def _client_report(conn, p: dict) -> dict:
             days.append({"day": d, "n": len(xs), "cited": rate(sum(me in x["cited"] for x in ck), len(ck)),
                          "named": rate(sum(my_name in x["named"] for x in nk), len(nk)), "comp": comp})
 
+        recent_cut = set(sorted(by_day)[-7:])
+        recent_ck = [x for x in per if x["day"] in recent_cut and x["cited"] is not None]
+        recent_cited = rate(sum(me in x["cited"] for x in recent_ck), len(recent_ck))
+
         out["engines"].append({
-            "engine": e, "provider": p["plan"]["engines"][e]["provider"], "runs": len(rows),
-            "days": sorted(by_day), "funnel": fun,
+            "engine": e, "provider": provider, "runs": len(rows),
+            "days": sorted(by_day), "calib_days": len(calib_days), "monitor_days": len(monitor_days),
+            "funnel": fun, "recent_cited": recent_cited, "recent_window": len(recent_cut),
             "rank": rank, "ranked": len(ranking), "top_cited": counts.most_common(10), "cited_n": len(cited_known),
             "brands": brand_rates, "grid": grid, "by_day": days, "_per": per})
     out["domains"] = _domain_matrix(out["engines"], me, focus)

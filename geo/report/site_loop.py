@@ -120,15 +120,18 @@ def questions(runs: list[dict], page_map: dict, bank: dict, metrics: dict | None
         if m is None:
             continue
         page, rs = m.get("page"), by_intent.get(it["id"], [])
+        alts = [a for a in (m.get("alt_pages") or []) if a]
+        targets = {x for x in (page, *alts) if x}
         g = google.get(page) if page else None
-        here = sum(page in r["read"] for r in rs) if page else 0
+        here = sum(bool(targets & r["read"]) for r in rs) if targets else 0
         anyr = sum(bool(r["read"]) for r in rs)
         cited = sum(r["cited"] for r in rs)
         stage = diagnose(page, g, here, anyr, cited, google_known=metrics is not None)
         rival = Counter(d for r in rs for d in r["others"]).most_common(1)
         out.append({"id": it["id"], "question": it["prompts"][min(1, len(it["prompts"]) - 1)], "page": page,
-                    "value": m.get("value", 1), "stage": stage, "label": STAGES[stage][0], "fix": STAGES[stage][1],
-                    "google": g, "visits": (visits.get(page) or {}).get("sessions", 0) if page else 0,
+                    "alt_pages": alts, "value": m.get("value", 1), "stage": stage, "label": STAGES[stage][0],
+                    "fix": STAGES[stage][1], "google": g,
+                    "visits": (visits.get(page) or {}).get("sessions", 0) if page else 0,
                     "read": _rate(anyr, len(rs)), "cited": _rate(cited, len(rs)),
                     "rival": rival[0][0] if rival else None, "pr": open_pr.get(page)})
     order = list(STAGES)
@@ -151,12 +154,19 @@ def evaluate(runs: list[dict], page_map: dict, changes: list[dict]) -> list[dict
     from datetime import date
 
     qs = page_map.get("questions") or {}
-    shipped = [c for c in changes if c.get("shippedAt")]
+    combined = list(changes)
+    seen_ids = {c.get("id") for c in combined if c.get("id")}
+    for mc in page_map.get("manual_changes") or []:
+        if mc.get("id") not in seen_ids:
+            combined.append(mc)
+            seen_ids.add(mc.get("id"))
+    shipped = [c for c in combined if c.get("shippedAt")]
     ship_day = {c["id"]: c["shippedAt"][:10] for c in shipped}
     out = []
     for c in sorted(shipped, key=lambda x: x["shippedAt"], reverse=True):
-        page, day = metric_path(c.get("metric")), ship_day[c["id"]]
-        ids = {k for k, v in qs.items() if v.get("page") == page} if page else set()
+        page, day = c.get("page") or metric_path(c.get("metric")), ship_day[c["id"]]
+        ids = ({k for k, v in qs.items() if v.get("page") == page or page in (v.get("alt_pages") or [])}
+               if page else set())
         row = {"id": c["id"], "description": c["description"], "page": page, "shipped": day, "pr": c.get("prUrl"),
                "admin_result": c.get("result"), "status": "no_question", "read": None, "cited": None}
         row["overlap"] = sum(1 for o in shipped if o["id"] != c["id"] and
