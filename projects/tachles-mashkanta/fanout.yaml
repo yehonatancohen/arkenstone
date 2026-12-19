@@ -1,0 +1,8 @@
+# Daily ChatGPT fan-out collection on cloro (owner decision 2026-12-19). cloro credits go ONLY to this.
+# The cloro key is shared by every project: the cap counts all cloro credits charged this calendar month.
+runs_per_day: 3
+est_credits_per_run: 7       # observed 5 (async) to 9 (sync); 7 keeps the worst case under 500
+month_credit_cap: 480        # owner limit is 500 a month
+repeat_min_value: 2          # after mapping, only intents with page_map value >= 2 get repeat samples
+stable_jaccard: 0.6          # last two samples searched for ~the same words -> settled
+rest_days: 30                # a settled prompt is not sampled again for this long
