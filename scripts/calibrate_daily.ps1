@@ -19,4 +19,7 @@ foreach ($p in Get-ChildItem "$root\projects" -Directory) {
 }
 "=== site data $(Get-Date -Format s)" | Out-File -Append -Encoding utf8 $log
 & "$root\.venv\Scripts\python.exe" "$root\scripts\sync_site.py" *>&1 | Out-File -Append -Encoding utf8 $log
+# Daily backup to D: (owner rule 2026-12-19: this data is irreplaceable). Runs last, after the day's writes.
+"=== backup $(Get-Date -Format s)" | Out-File -Append -Encoding utf8 $log
+& "$root\.venv\Scripts\python.exe" "$root\scripts\backup.py" *>&1 | Out-File -Append -Encoding utf8 $log
 "=== done $(Get-Date -Format s)" | Out-File -Append -Encoding utf8 $log
