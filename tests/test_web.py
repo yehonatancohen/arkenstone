@@ -181,6 +181,30 @@ def test_site_connector_is_read_only_and_refuses_login_page(tmp_path):
         sync(conn, "p", cfg, env={}, transport=login)
 
 
+@pytest.mark.parametrize(("run", "expected_stale"), [
+    ({"status": "skipped", "error": "already ran successfully today — quota guard"}, False),
+    ({"status": "skipped", "error": "missing credentials"}, True),
+    ({"status": "error", "error": "Clarity export failed: 504"}, True),
+    (None, True),
+])
+def test_site_report_clarity_freshness(empty_db, run, expected_stale):
+    project = data.project("tachles-mashkanta")
+    state = {"sources": [
+        {"id": "clarity", "label": "Microsoft Clarity", "lastRun": run},
+        {"id": "ga4", "label": "GA4", "lastRun": {"status": "ok"}},
+        {"id": "gsc", "label": "Search Console", "lastRun": {"status": "skipped"}},
+    ]}
+    conn = db.connect(str(empty_db))
+    conn.execute("INSERT INTO site_snapshot (project, kind, raw_json) VALUES (?, 'state', ?)",
+                 (project["id"], json.dumps(state)))
+    conn.commit()
+    try:
+        report = data.site_report(conn, project)
+        assert report["stale"] == (["Microsoft Clarity"] if expected_stale else []) + ["Search Console"]
+    finally:
+        conn.close()
+
+
 def test_site_loop_diagnosis_and_evaluation():
     from geo.report import site_loop as s
     assert s.diagnose(None, None, 0, 0, 0) == "no_page"

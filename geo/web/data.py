@@ -301,7 +301,19 @@ def site_report(conn, p: dict) -> dict:
     qs = site_loop.questions(runs, p["page_map"] or {}, p["bank"], metrics, changes)
     fixes = [q for q in qs if q["stage"] != "cited"]
     funnel = {e["name"]: e["sessions"] for e in (metrics or {}).get("events") or []}
-    stale = [s["label"] for s in (state or {}).get("sources") or [] if (s.get("lastRun") or {}).get("status") != "ok"]
+    stale = []
+    for source in (state or {}).get("sources") or []:
+        run = source.get("lastRun") or {}
+        status = run.get("status")
+        # The admin's Clarity quota guard skips retries only after a successful run that day.
+        if (
+            source.get("id") == "clarity"
+            and status == "skipped"
+            and run.get("error") == "already ran successfully today — quota guard"
+        ):
+            continue
+        if status != "ok":
+            stale.append(source["label"])
     return {"connected": bool(state and metrics), "synced": (state or {}).get("_at"), "range": (metrics or {}).get("_range"),
             "totals": (metrics or {}).get("totals"), "funnel": funnel, "stale": stale, "questions": qs,
             "top": fixes[:5], "rest": fixes[5:], "stages": Counter(q["label"] for q in qs),
