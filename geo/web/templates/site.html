@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_m.html" import rate %}
+{% from "_m.html" import rate, engine_alerts %}
 {% block title %}מה לתקן · {{ p.cfg.name }}{% endblock %}
 {% block body %}
 <h1>מה לתקן</h1>
@@ -21,6 +21,8 @@
 {% endif %}
 <p class="hint">מדידת ChatGPT יומית: {% if r.monitor.days %}{% if r.monitor.days == 1 %}יום אחד{% else %}{{ r.monitor.days }} ימים{% endif %} · אחרונה {{ r.monitor.last }}{% else %}עוד לא רצה{% endif %}</p>
 
+{{ engine_alerts(r.breaks, r.checks) }}
+
 <h2>חמשת התיקונים הבאים</h2>
 <p class="hint">השאלות הקרובות ביותר לליד קודם.</p>
 <div class="card fixes">
@@ -33,21 +35,30 @@
 {% endif %}
 
 <h2>האם השינויים עבדו?</h2>
-<p class="hint">לפני ואחרי כל שינוי באתר, ב־ChatGPT. צריך לפחות {{ r.min_days }} ימי מדידה בכל צד.</p>
+<p class="hint">כמה פעמים ChatGPT ציטט לפני כל שינוי ואחריו, עד {{ r.window_days }} ימים לכל צד. צריך לפחות {{ r.min_days }} ימי מדידה בכל צד, ולפחות {{ r.min_questions }} שאלות שנשאלו גם לפני וגם אחרי. המינימום סופר שאלות שנשאלו, לא שאלות שבהן משהו זז, ולכן גם "עלה" יכול להישען על כמה שאלות בלבד. התוצאה הקובעת היא ציטוט של הדף שהשתנה, בכל השאלות שבמעקב (וכך גם קריאה של הדף). "דף כלשהו באתר" נספר רק בשאלות ששויכו לדף, והשיוך נעשה בחלקו אחרי שראינו אילו דפים צוטטו. "עלה" אומר שנמדדו יותר ציטוטים, לא שהשינוי הוא הסיבה. דף חדש מתחיל מאפס, כי לפני שנוצר לא היה מה לצטט. בסוגריים: הטווח שבו השינוי נמצא כנראה, בנקודות האחוז.</p>
+<p class="hint">"מול אתרים אחרים" משווה את השינוי בציטוט של דף כלשהו באתר שלנו, בכל השאלות שבמעקב, לשינוי של כל אתר אחר שצוטט באותן שאלות ובאותם ימים. "חריג" אומר שכמעט אף אתר אחר לא זז כמונו. זה לא מוכיח שהשינוי שלנו הוא הסיבה: אתרים אחרים אולי השתנו בעצמם, ציטוט שקיבלנו יכול לבוא על חשבונם, ושינויים שעלו באותם ימים מעורבבים יחד.</p>
+<p class="hint">ביום שבו תמהיל האתרים המצוטטים השתנה (לא ידוע אם בגלל המנוע או הספק), חלון ההשוואה של ציטוטים נעצר או מתחיל, ולא חוצה אותו. אם נשארים פחות מ־{{ r.min_days }} ימים בצד אחד, אי אפשר לדעת.</p>
 {% if r.changes %}
 <div class="tbl"><table>
-  <thead><tr><th>שינוי</th><th>עלה</th><th>ChatGPT קרא</th><th>ChatGPT ציטט</th><th>מצב</th></tr></thead>
+  <thead><tr><th>שינוי</th><th>עלה לאוויר</th><th>ציטט את הדף שהשתנה</th><th>ציטט דף כלשהו באתר</th><th>מול אתרים אחרים</th><th>קרא את הדף שהשתנה</th><th>מצב</th></tr></thead>
   <tbody>
   {% for c in r.changes %}
     <tr>
       <td title="{{ c.description }}"><span class="dom">{{ c.page or 'כל האתר' }}</span></td>
-      <td class="small muted">{{ c.shipped }}</td>
-      <td>{{ moved(c.read) }}</td>
-      <td>{{ moved(c.cited) }}</td>
+      <td class="small muted" style="white-space:nowrap">{{ c.shipped }}</td>
+      {% if c.status == 'cannot_tell' %}{% for _ in range(3) %}<td><span class="pill off">אי אפשר לדעת</span></td>{% endfor %}{% else %}
+      <td>{% if c.status == 'measured' and not c.cited %}<span class="unk" title="בחלק מהימים הספק דיווח רק על אתרים, בלי הדף המדויק">לא ידוע</span>{% else %}{{ moved(c.cited) }}{% endif %}</td>
+      <td>{{ moved(c.cited_site) }}</td>
+      <td>{{ versus(c.others) }}</td>{% endif %}
+      <td>{% if c.status == 'measured' and not c.read %}<span class="unk" title="הספק שינה את הדיווח על דפים שנקראו, אז אי אפשר להשוות לפני ואחרי">לא ידוע</span>{% else %}{{ moved(c.read) }}{% endif %}</td>
       <td>{% if c.status == 'no_question' %}<span class="pill off">אין שאלה שבודקת</span>
+        {% elif c.status == 'cannot_tell' %}<span class="pill off">אי אפשר לדעת</span>
+          <div class="small muted">פחות מ־{{ r.min_days }} ימים בצד אחד של השינוי ב־{% for b in c.cut %}{{ b[8:] }}/{{ b[5:7] }} {% endfor %}({{ c.days_before }} לפני · {{ c.days_after }} אחרי)</div>
         {% elif c.status == 'waiting' %}<span class="pill off">{{ c.days_before }} ימים לפני · {{ c.days_after }} אחרי</span>
         {% elif c.overlap %}<span class="pill warn">{{ c.overlap }} שינויים באותו זמן</span>
-        {% else %}<span class="pill good">נמדד</span>{% endif %}</td>
+        {% else %}<span class="pill good">נמדד</span>{% endif %}
+        {% if c.status == 'measured' and c.cut %}<div class="small muted">ציטוטים: החלון נחתך ב־{% for b in c.cut %}{{ b[8:] }}/{{ b[5:7] }} {% endfor %}({{ c.days_before }} ימים לפני · {{ c.days_after }} אחרי)</div>{% endif %}
+        {% if c.breaks %}<div class="small muted">המדידה עצמה השתנתה ב־{% for b in c.breaks|sort %}{{ b[8:] }}/{{ b[5:7] }}{% if not loop.last %}, {% endif %}{% endfor %}</div>{% endif %}</td>
     </tr>
   {% endfor %}
   </tbody>
@@ -64,15 +75,26 @@
     {% if q.page %}<span class="dom">{{ q.page }}</span>{% endif %}
     {% if q.alt_pages %}{% if q.page %} · {% endif %}גם: {% for ap in q.alt_pages %}<span class="dom">{{ ap }}</span>{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}
     {% if q.google and q.google.impressions %} · גוגל: מקום {{ q.google.position|round|int }}, {{ q.google.impressions }} חשיפות{% endif %}
-    · ChatGPT קרא את האתר ב־{{ q.read.hits }}/{{ q.read.n }}
-    {% if q.rival %} · מצוטט במקומנו: <span class="dom">{{ q.rival }}</span>{% endif %}
+    · {% if q.read.n %}ChatGPT קרא את האתר ב־{{ q.read.hits }}/{{ q.read.n }}{% if q.read_since %} (מאז {{ q.read_since[8:] }}/{{ q.read_since[5:7] }}){% endif %}{% else %}לא ידוע אם ChatGPT קרא את האתר{% endif %}
+    {% if q.rival %} · מצוטט במקומנו: <span class="dom">{{ q.rival }}</span>{% if q.cite_since %} (מאז {{ q.cite_since[8:] }}/{{ q.cite_since[5:7] }}){% endif %}{% endif %}
   </div>
 </div>
+{% endmacro %}
+
+{% macro versus(o) %}
+{% if not o %}<span class="unk">—</span>
+{% elif o.verdict == 'cannot_tell' %}<span class="pill off">אי אפשר לדעת</span>
+  <div class="small muted">{{ o.ours[0][0] }}/{{ o.ours[0][1] }} ← {{ o.ours[1][0] }}/{{ o.ours[1][1] }}<br>{% if o.needed is none %}רק {{ o.sites }} אתרים להשוואה{% else %}פחות מדי ציטוטים שלנו{% endif %}</div>
+{% else %}<span class="pill {{ 'good' if o.verdict == 'unusual' else 'off' }}">{{ 'חריג' if o.verdict == 'unusual' else 'לא חריג' }}</span>
+  <div class="small muted">{{ o.ours[0][0] }}/{{ o.ours[0][1] }} ← {{ o.ours[1][0] }}/{{ o.ours[1][1] }}<br>{% if o.as_much == 0 %}אף אתר מ־{{ o.sites }} לא זז כמונו{% elif o.as_much == 1 %}אתר אחד מ־{{ o.sites }} זז לפחות כמונו{% else %}{{ o.as_much }} מ־{{ o.sites }} אתרים זזו לפחות כמונו{% endif %}<br>כדי לבלוט צריך יותר מ־{{ '%.1f'|format(100 * o.needed) }} נק׳</div>{% endif %}
 {% endmacro %}
 
 {% macro moved(m) %}
 {% if not m %}<span class="unk">—</span>
 {% else %}{{ m.before.hits }}/{{ m.before.n }} ← {{ m.after.hits }}/{{ m.after.n }}
-  {% if m.diff.verdict == 'up' %}<span class="pill good">עלה</span>{% elif m.diff.verdict == 'down' %}<span class="pill warn">ירד</span>{% else %}<span class="pill off">לא ברור</span>{% endif %}
+  {% if m.diff.verdict == 'cannot_tell' %}<span class="pill off">אי אפשר לדעת</span>
+  <div class="small muted">{% if m.questions == 1 %}רק שאלה אחת{% else %}רק {{ m.questions }} שאלות{% endif %}</div>
+  {% else %}{% if m.diff.verdict == 'up' %}<span class="pill good">עלה</span>{% elif m.diff.verdict == 'down' %}<span class="pill warn">ירד</span>{% else %}<span class="pill off">לא ברור</span>{% endif %}
+  <div class="small muted">{{ m.questions }} שאלות<br><span style="white-space:nowrap"><span dir="ltr">{{ '%+.1f'|format(100 * m.diff.d) }}</span> (<span dir="ltr">{{ '%+.1f'|format(100 * m.diff.lo) }}</span> עד <span dir="ltr">{{ '%+.1f'|format(100 * m.diff.hi) }}</span>)</span></div>{% endif %}
 {% endif %}
 {% endmacro %}

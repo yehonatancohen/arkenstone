@@ -205,6 +205,12 @@ def test_site_report_clarity_freshness(empty_db, run, expected_stale):
         conn.close()
 
 
+def _run(intent, prompt, day, pages):
+    """One ChatGPT answer that read and cited these pages of ours."""
+    return {"intent": intent, "prompt": prompt, "day": day, "read": set(pages), "cited": bool(pages),
+            "cited_pages": set(pages), "others": set()}
+
+
 def test_site_loop_diagnosis_and_evaluation():
     from geo.report import site_loop as s
     assert s.diagnose(None, None, 0, 0, 0) == "no_page"
@@ -219,16 +225,74 @@ def test_site_loop_diagnosis_and_evaluation():
                  {"page": "https://x/a/", "query": "[q]", "clicks": 0, "impressions": 90, "avg_position": 3}]}
     assert s.google_by_page(m)["/a/"] == {"impressions": 10, "clicks": 0, "position": 50.0}  # rank trackers ignored
 
-    pm = {"questions": {"i": {"page": "/a/", "value": 3}}}
+    pm = {"questions": {"i": {"page": "/a/", "value": 3}}}  # one intent, asked in six wordings
     ch = [{"id": "c", "description": "d", "metric": "gsc:clicks:/a/", "shippedAt": "2026-11-10 07:00:00"}]
     days = lambda start, n: [f"2026-11-{start + k:02d}" for k in range(n)]
-    def run(d, hit):
-        return {"intent": "i", "day": d, "read": {"/a/"} if hit else set(), "cited": hit, "others": set()}
+    def run(d, hit, k=0):
+        return _run("i", f"i-{k}", d, {"/a/"} if hit else set())
     assert s.evaluate([run(d, False) for d in days(1, 8)], pm, ch)[0]["status"] == "waiting"
-    runs = [run(d, False) for d in days(1, 9) for _ in range(5)] + [run(d, True) for d in days(11, 8) for _ in range(5)]
+    runs = [run(d, False, k) for d in days(1, 9) for k in range(6)] + [run(d, True, k) for d in days(11, 8) for k in range(6)]
     e = s.evaluate(runs, pm, ch)[0]
-    assert e["status"] == "measured" and e["read"]["diff"]["verdict"] == "up" and e["cited"]["after"]["hits"] == 40
+    assert e["status"] == "measured" and e["read"]["diff"]["verdict"] == "up" and e["cited"]["after"]["hits"] == 48
     assert s.evaluate(runs, pm, [{**ch[0], "metric": "funnel:a->b"}])[0]["status"] == "no_question"
+
+
+@pytest.mark.parametrize("ship, first, last, known", [
+    ("2026-11-29", "2026-11-19", "2026-12-09", True),    # between the breaks
+    ("2026-11-28", "2026-11-18", "2026-12-15", True),    # touches both edges: a break day belongs to the new period
+    ("2026-12-26", "2026-12-16", "2027-01-05", True),    # after both
+    ("2026-11-07", "2026-10-28", "2026-11-17", True),    # before both
+    ("2026-11-27", "2026-11-17", "2026-12-07", False),   # first break, inside the "before" side
+    ("2026-12-08", "2026-11-28", "2026-12-16", False),   # second break, one day inside the "after" side
+    ("2026-12-16", "2026-12-06", "2026-12-26", False),   # shipped on the break day
+    ("2026-12-01", "2026-11-15", "2026-12-25", False),   # both
+])
+def test_read_is_unknown_when_the_window_crosses_a_reporting_break(ship, first, last, known):
+    from datetime import date, timedelta
+    from geo.report import site_loop as s
+    a, b = date.fromisoformat(first), date.fromisoformat(last)
+    days = [(a + timedelta(k)).isoformat() for k in range((b - a).days + 1)]
+    runs = [_run("i", f"i-{k}", d, {"/a/"} if d > ship else set()) for d in days for k in range(6)]
+    pm = {"questions": {"i": {"page": "/a/"}}}
+    ch = [{"id": "c", "description": "d", "page": "/a/", "shippedAt": ship + " 07:00:00"}]
+    plain = s.evaluate(runs, pm, ch)[0]
+    row = s.evaluate(runs, pm, ch, ["2026-11-18", "2026-12-16"])[0]
+    assert row["status"] == "measured"
+    assert row["cited"] == plain["cited"] and row["cited"]["diff"]["verdict"] == "up"  # read breaks never touch citations
+    assert row["read"] == (plain["read"] if known else None)
+
+
+def test_site_page_uses_the_read_breaks_in_monitor_yaml(empty_db, monkeypatch):
+    p = next(x for x in data.projects() if x["id"] == "tachles-mashkanta")
+    page = "/en/mortgage-rates-israel/"  # shipped 2026-12-08 in page_map.yaml
+    iid = next(k for k, v in p["page_map"]["questions"].items() if page in [v.get("page"), *(v.get("alt_pages") or [])])
+    runs = [_run(iid, f"{iid}-{k}", f"2026-12-{d:02d}", {page}) for d in range(1, 21) if d != 8 for k in range(2)]
+    runs += [_run(iid, f"{iid}-0", "2026-11-30", set())]
+    monkeypatch.setattr(data.site_loop, "ai_runs", lambda *a: runs)
+    data._cache.clear()
+    body = create_app(empty_db).test_client().get(f"/site/{p['id']}").get_data(as_text=True)
+    data._cache.clear()
+    conn = data.connect_ro(empty_db)
+    row = next(c for c in data.site_report(conn, p)["changes"] if c["id"] == "manual-2026-12-08-en-rates")
+    conn.close()
+    data._cache.clear()
+    assert row["status"] == "measured" and row["read"] is None and row["cited"]["after"]["hits"] == 18   # 9-17 Dec: ends at the break
+    assert row["cut"] == ["2026-12-18"] and "החלון נחתך ב־18/12" in body
+    assert row["cited"]["diff"]["verdict"] == "cannot_tell" and "אי אפשר לדעת" in body  # two questions are too few
+    assert "הספק שינה את הדיווח" in body
+
+
+def test_site_page_says_cannot_tell_when_a_citation_break_leaves_too_few_days(empty_db, monkeypatch):
+    runs = [_run("current-rates", f"q{k}", f"2026-12-{d:02d}", set()) for d in range(1, 29) for k in range(6)]
+    monkeypatch.setattr(data.site_loop, "ai_runs", lambda *a: runs)
+    change = {"id": "late", "description": "d", "page": "/ribit-mashkanta-hayom/", "shippedAt": "2026-12-20 07:00:00"}
+    monkeypatch.setattr(data, "_snapshot", lambda conn, pid, kind: {"changes": [change]} if kind == "state" else None)
+    data._cache.clear()
+    body = create_app(empty_db).test_client().get("/site/tachles-mashkanta").get_data(as_text=True)
+    data._cache.clear()
+    row = body[body.index("2026-12-20"):]
+    row = row[:row.index("</tr>")]
+    assert row.count("אי אפשר לדעת") == 4 and "(2 לפני · 8 אחרי)" in row and "0/" not in row
 
 
 def test_site_page(tmp_path):
@@ -287,6 +351,9 @@ def test_client_report_includes_monitor_runs_on_primary_provider_only(tmp_path):
     path = tmp_path / "geo.db"
     conn = db.connect(str(path))
     proj = data.project("tachles-mashkanta")
+    # No citation break here: this test is about which batches are counted.
+    proj = {**proj, "monitor": {**proj["monitor"], "engines": {
+        k: {x: y for x, y in v.items() if x != "citation_breaks"} for k, v in proj["monitor"]["engines"].items()}}}
     pid, cfg = proj["id"], proj["cfg"]
     engine = "chatgpt"
     primary = proj["plan"]["engines"][engine]["provider"]
@@ -328,8 +395,50 @@ def test_site_loop_alt_pages_and_manual_changes():
         "questions": {"elig": {"page": "/calculators/how-much-mortgage/", "alt_pages": ["/en/mortgage-eligibility-israel/"], "value": 2}},
         "manual_changes": [{"id": "m1", "page": "/en/mortgage-eligibility-israel/", "shippedAt": "2026-12-09 22:00:00", "description": "EN page"}],
     }
-    runs = [{"intent": "elig", "day": "2026-12-10", "read": {"/en/mortgage-eligibility-israel/"}, "cited": False, "others": set()}]
+    runs = [{**_run("elig", "elig-0", "2026-12-10", {"/en/mortgage-eligibility-israel/"}), "cited": False, "cited_pages": set()}]
     qs = s.questions(runs, pm, bank, metrics={"gsc": [], "pages": []}, changes=[])
     assert qs[0]["stage"] == "read_not_cited"   # recognized via alt_pages rather than "wrong_page"
     ev = s.evaluate(runs, pm, changes=[])
     assert len(ev) == 1 and ev[0]["id"] == "m1" and ev[0]["status"] == "waiting"
+
+
+def test_reports_never_walk_raw_rows(tmp_path):
+    """Every heavy report query must be answered from the run_report index; the table itself holds ~2 MB per run."""
+    data._cache.clear()
+    path = tmp_path / "geo.db"
+    db.connect(str(path)).close()
+    conn = data.connect_ro(path)
+    seen = []
+    conn.set_trace_callback(seen.append)
+    projs = data.projects()
+    data._provider_stats(conn, projs)
+    for p in projs:
+        for e in (p["plan"] or {}).get("engines") or {}:
+            data.calibration._runs(conn, p["id"], e)
+            data._client_runs(conn, p["id"], e, "x")
+        data.site_loop.ai_runs(conn, p["id"], p["cfg"]["domain"])
+        data._monitor_days(conn, p["id"])
+        data.engine_changes.load(conn, p["id"], p["cfg"]["domain"])
+    data.funnel.build(conn, ["a", "b"], "x.co.il")
+    conn.set_trace_callback(None)
+    queries = [q for q in seen if q.startswith("SELECT") and "run" in q]
+    assert len(queries) > 5
+    for q in queries:
+        for step in conn.execute("EXPLAIN QUERY PLAN " + q):
+            d = step["detail"]
+            if d.startswith(("SCAN r", "SEARCH r ", "SEARCH run ")) and "retrieval" not in d:
+                assert "COVERING INDEX" in d, (q, d)
+
+
+def test_a_detected_break_is_shown_as_a_proposal_only(empty_db):
+    e = {"engine": "chatgpt", "provider": "brightdata", "day": "2026-12-16", "seen": "2026-12-17", "looks_like": "provider",
+         "affects_reads": True, "listed": False, "recent": True, "breaks": [
+             {"signal": "uncited_reads", "day": "2026-12-16", "z": 9.0, "before": .4, "after": 3.7},
+             {"signal": "model", "day": "2026-12-16", "z": None, "before": "a", "after": "b"}]}
+    app = create_app(empty_db)
+    with app.test_request_context():
+        alerts = app.jinja_env.get_template("_m.html").module.engine_alerts
+        body = alerts([e])
+        assert "נראה כמו שינוי בדיווח של הספק" in body and "0.4 ← 3.7" in body and "שום דבר לא נרשם לבד" in body
+        assert "שום דבר לא נרשם לבד" not in alerts([{**e, "listed": True}])
+        assert "אין שינוי חדש" in alerts([{**e, "recent": False}])

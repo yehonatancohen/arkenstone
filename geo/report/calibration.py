@@ -20,22 +20,44 @@ from geo.parser.normalize import domain_of
 
 def _runs(conn, project: str, engine: str):
     return conn.execute(
-        # never r.*: raw_json is ~2 MB per run
-        "SELECT r.id, r.prompt_id, r.intent_id, r.normalized_json, b.label FROM run r JOIN batch b ON b.id = r.batch_id WHERE b.project = ? AND b.label LIKE ? "
+        # never r.*: raw_json is ~2 MB per run. CROSS JOIN = batch first, so the run_report index is used (db.connect)
+        "SELECT r.id, r.prompt_id, r.intent_id, r.normalized_json, b.label FROM batch b CROSS JOIN run r ON r.batch_id = b.id WHERE b.project = ? AND b.label LIKE ? "
         "AND r.status = 'parsed'", (project, f"calib-{engine}-%")).fetchall()
+
+
+def most_common(counts, n: int | None = None) -> list[tuple[str, int]]:
+    """Counter.most_common with ties in name order. Counting sets leaves ties in an order that changes at every start."""
+    return sorted(counts.items(), key=lambda x: (-x[1], x[0]))[:n]
+
+
+def cited_known(has_source_list: bool, retrieved_rows) -> bool:
+    """Whom an answer cited is known when it came with a source list, or a page it read is marked cited.
+    Otherwise it is unknown, not "cited nobody" (rule 2)."""
+    return has_source_list or any(x["cited"] for x in retrieved_rows)
 
 
 def stage_sets(conn, row) -> dict[str, set[str] | None]:
     n = json.loads(row["normalized_json"])
     ret = conn.execute("SELECT domain, cited FROM retrieval WHERE run_id = ?", (row["id"],)).fetchall()
     read = {x["domain"] for x in ret} if n.get("retrieved") is not None else None
-    if n.get("retrieved") is not None:
-        cited = {x["domain"] for x in ret if x["cited"]}
-    elif n.get("sources") is not None:
-        cited = {domain_of(s.get("url", "")) for s in n["sources"] if s.get("cited_inline") is not False}
-    else:
+    if not cited_known(n.get("sources") is not None, ret):
         cited = None
+    elif n.get("retrieved") is not None:
+        cited = {x["domain"] for x in ret if x["cited"]}
+    else:  # without the read set, "cited" = shown as a source (inline-linked where the engine says so)
+        cited = {domain_of(s.get("url", "")) for s in n.get("sources") or [] if s.get("cited_inline") is not False}
     return {"read": read, "cited": cited}
+
+
+def cited_pages(conn, row) -> set[str] | None:
+    """Addresses of the pages an answer cited, by the same rule as stage_sets; None = unknown."""
+    n = json.loads(row["normalized_json"])
+    ret = conn.execute("SELECT url, cited FROM retrieval WHERE run_id = ?", (row["id"],)).fetchall()
+    if not cited_known(n.get("sources") is not None, ret):
+        return None
+    if n.get("retrieved") is not None:
+        return {x["url"] for x in ret if x["cited"] and x["url"]}
+    return {s["url"] for s in n.get("sources") or [] if s.get("url") and s.get("cited_inline") is not False}
 
 
 def _split(values_by_group: dict[str, list[int]]) -> float | None:
@@ -61,7 +83,7 @@ def build(conn, project: str, engine: str, focus: list[str], top: int = 8) -> di
         for _, _, s in known:
             for d in s:
                 counts[d] += 1
-        domains = list(dict.fromkeys(focus + [d for d, _ in sorted(counts.items(), key=lambda x: -x[1])[:top]]))
+        domains = list(dict.fromkeys(focus + [d for d, _ in most_common(counts, top)]))
         res = []
         for d in domains:
             hits = sum(d in s for _, _, s in known)

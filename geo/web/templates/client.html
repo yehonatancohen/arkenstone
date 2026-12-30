@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_m.html" import rate %}
+{% from "_m.html" import rate, engine_alerts, cannot_tell, from_day, season_rounds, pages_instead %}
 {% block title %}{{ p.cfg.name }}{% endblock %}
 {% block body %}
 {% set cfg = p.cfg %}
@@ -15,19 +15,25 @@
   · {{ e0.days|first }} עד {{ e0.days|last }}
 </p>
 
+{{ engine_alerts(breaks, checks) }}
+
 <h2>בקצרה</h2>
+{% if engines|selectattr('cite_since')|list %}
+<p class="hint">כשתמהיל האתרים המצוטטים משתנה (לא ידוע אם בגלל המנוע או הספק), או כשמתחילה סדרת מדידה חדשה, שיעורי הציטוט נספרים מחדש: "מאז" הוא היום הזה. אם נמדדו מאז פחות מ־{{ rep.min_days }} ימים, אי אפשר לדעת.</p>
+{% endif %}
 <div class="tbl"><table>
-  <thead><tr><th>מנוע</th><th>מצוטט (כל התקופה)</th><th>7 ימים אחרונים</th><th>מוזכר בשם</th><th>מקום בין האתרים</th><th class="n">ריצות</th></tr></thead>
+  <thead><tr><th>מנוע</th><th>מצוטט</th><th>7 ימי המדידה האחרונים</th><th>מוזכר בשם</th><th>מקום בין האתרים</th><th class="n">ריצות</th></tr></thead>
   <tbody>
   {% for e in engines %}
     {% set f = e.funnel_rows %}
     <tr>
       <td class="name">{{ e.engine|eng }}</td>
-      <td>{{ rate((f|selectattr('stage', 'equalto', 'cited')|first).rate, True) }}</td>
-      <td>{{ rate(e.recent_cited, True) }} <span class="small muted">({{ e.recent_cited.hits }}/{{ e.recent_cited.n }})</span></td>
+      {% if e.cite_short %}<td>{{ cannot_tell(e.cite_since) }}</td><td>{{ cannot_tell(e.cite_since) }}</td>{% else %}
+      <td>{{ rate((f|selectattr('stage', 'equalto', 'cited')|first).rate, True) }} {{ from_day(e.cite_since) }}</td>
+      <td>{{ rate(e.recent_cited, True) }} <span class="small muted">({{ e.recent_cited.hits }}/{{ e.recent_cited.n }})</span></td>{% endif %}
       <td>{{ rate((f|selectattr('stage', 'equalto', 'named')|first).rate, True) }}</td>
-      <td>{% if e.rank %}<b>{{ e.rank }}</b> <span class="small muted">מתוך {{ e.ranked }}</span>{% else %}<span class="unk">לא צוטט</span>{% endif %}</td>
-      <td class="n small muted">{{ e.runs }}</td>
+      <td>{% if e.cite_short %}{{ cannot_tell(e.cite_since) }}{% elif e.rank %}<b>{{ e.rank }}</b> <span class="small muted">מתוך {{ e.ranked }}</span>{% else %}<span class="unk">לא צוטט</span>{% endif %}</td>
+      <td class="n small muted">{{ e.runs }}<br>{{ e.days[0][8:] }}/{{ e.days[0][5:7] }} עד {{ e.days[-1][8:] }}/{{ e.days[-1][5:7] }}</td>
     </tr>
   {% endfor %}
   </tbody>
@@ -37,6 +43,7 @@
 {% set e = (engines|selectattr('engine', 'equalto', sel)|first) or engines[0] %}
 {% if e.by_day|length > 1 %}
 <h2>מגמה יומית ({{ e.engine|eng }} — {{ [14, e.by_day|length]|min }} ימים אחרונים)</h2>
+{% if e.cite_since and e.cite_since > e.by_day[-14:][0].day and e.cite_since <= e.by_day[-1].day %}<p class="hint">ימים לפני {{ e.cite_since[8:] }}/{{ e.cite_since[5:7] }} לא משווים לימים שאחריו.</p>{% endif %}
 <div class="tbl"><table>
   <thead><tr><th>יום</th><th>אנחנו מצוטטים</th><th class="n">ציטוטים / ריצות</th>{% for d in rep.focus[1:4] %}<th><span class="dom">{{ d }}</span></th>{% endfor %}</tr></thead>
   <tbody>
@@ -60,24 +67,26 @@
   {% for d in rows %}
     <tr class="{{ 'me' if d.me }}">
       <td><span class="dom">{{ d.domain }}</span> {% if d.me %}<span class="pill me">אנחנו</span>{% endif %}</td>
-      {% for e in engines %}<td>{{ rate((d.by.get(e.engine) or {}).cited, d.me) }}</td>{% endfor %}
+      {% for e in engines %}<td>{% if e.cite_short %}{{ cannot_tell(e.cite_since) }}{% else %}{{ rate((d.by.get(e.engine) or {}).cited, d.me) }}{% endif %}</td>{% endfor %}
     </tr>
   {% endfor %}
 {% endmacro %}
 <div class="tbl"><table>
-  <thead><tr><th>אתר</th>{% for e in engines %}<th>{{ e.engine|eng }}</th>{% endfor %}</tr></thead>
+  <thead><tr><th>אתר</th>{% for e in engines %}<th>{{ e.engine|eng }}{% if not e.cite_short %} {{ from_day(e.cite_since) }}{% endif %}</th>{% endfor %}</tr></thead>
   <tbody>{{ dom_rows(shown + others[:5]) }}</tbody>
 </table></div>
 {% if others|length > 5 %}
 <details class="more"><summary>עוד {{ others|length - 5 }} אתרים שמצוטטים</summary>
   <div class="tbl"><table>
-    <thead><tr><th>אתר</th>{% for e in engines %}<th>{{ e.engine|eng }}</th>{% endfor %}</tr></thead>
+    <thead><tr><th>אתר</th>{% for e in engines %}<th>{{ e.engine|eng }}{% if not e.cite_short %} {{ from_day(e.cite_since) }}{% endif %}</th>{% endfor %}</tr></thead>
     <tbody>{{ dom_rows(others[5:]) }}</tbody>
   </table></div>
 </details>
 {% endif %}
 
 <h2>מי מוזכר בשם</h2>
+{% set plain = (cfg.competitors or [])|selectattr('ambiguous_aliases', 'defined')|map(attribute='name')|list %}
+{% if plain %}<p class="hint">שם שהוא גם מילה רגילה בעברית נספר רק כשיש בתשובה סימן נוסף, כמו כתובת האתר או השם באנגלית. לכן ייתכן ש־{{ plain|join(', ') }} מוזכרים יותר ממה שמוצג כאן.</p>{% endif %}
 <div class="tbl"><table>
   <thead><tr><th>מותג</th>{% for e in engines %}<th>{{ e.engine|eng }}</th>{% endfor %}</tr></thead>
   <tbody>
@@ -89,13 +98,13 @@
 </table></div>
 
 <h2>איפה נופלים</h2>
-<p class="hint">המנוע חיפש ← קרא את האתר ← ציטט אותו ← הזכיר את השם.</p>
+<p class="hint">המנוע חיפש ← קרא את האתר ← ציטט אותו ← הזכיר את השם.{% if engines|selectattr('read_since')|list or engines|selectattr('cite_since')|list %} איפה שכתוב "מאז", הדיווח על קריאה או תמהיל הציטוטים השתנה ביום הזה, ולכן התא מכסה פחות ימים מהאחרים.{% endif %}</p>
 <div class="tbl"><table>
   <thead><tr><th></th>{% for e in engines %}<th>{{ e.engine|eng }}</th>{% endfor %}</tr></thead>
   <tbody>
   {% for i in range(4) %}
     <tr><td class="name">{{ ['חיפש', 'קרא את האתר', 'ציטט', 'הזכיר בשם'][i] }}</td>
-      {% for e in engines %}<td>{{ rate(e.funnel_rows[i].rate, True) }}</td>{% endfor %}</tr>
+      {% for e in engines %}<td>{% if e.funnel_rows[i].short %}{{ cannot_tell(e.funnel_rows[i].since) }}{% else %}{{ rate(e.funnel_rows[i].rate, True) }}{{ from_day(e.funnel_rows[i].since) }}{% endif %}</td>{% endfor %}</tr>
   {% endfor %}
   </tbody>
 </table></div>
@@ -104,14 +113,15 @@
 {% set e = (engines|selectattr('engine', 'equalto', sel)|first) or engines[0] %}
 <h2 id="q">לפי שאלה</h2>
 <div class="tabs">{% for x in engines %}<a href="?engine={{ x.engine }}#q" class="{{ 'on' if x.engine == e.engine }}">{{ x.engine|eng }}</a>{% endfor %}</div>
+{% if e.cite_since and not e.cite_short %}<p class="hint">ציטוטים מאז {{ e.cite_since[8:] }}/{{ e.cite_since[5:7] }}.</p>{% endif %}
 <div class="tbl"><table>
   <thead><tr><th>שאלה</th><th>אנחנו מצוטטים</th><th>מי מצוטט הכי הרבה</th></tr></thead>
   <tbody>
   {% for g in e.grid %}
     <tr>
       <td><a href="{{ url_for('answers', pid=p.id, q=g.prompt, engine=e.engine) }}">{{ g.prompt }}</a></td>
-      <td>{{ rate(g.cited, True) }}</td>
-      <td>{% if g.best %}<span class="dom">{{ g.best.domain }}</span> <span class="small muted">{{ g.best.p|pct }}</span>
+      <td>{% if e.cite_short %}{{ cannot_tell(e.cite_since) }}{% else %}{{ rate(g.cited, True) }}{% endif %}</td>
+      <td>{% if e.cite_short %}{{ cannot_tell(e.cite_since) }}{% elif g.best %}<span class="dom">{{ g.best.domain }}</span> <span class="small muted">{{ g.best.p|pct }}</span>
           {% if (g.best.p or 0) >= 0.3 and not g.cited.hits %} <span class="pill warn">הזדמנות</span>{% endif %}
         {% else %}<span class="unk">אף אתר</span>{% endif %}</td>
     </tr>
@@ -132,4 +142,6 @@
   </table></div>
 </details>
 {% endif %}
+{{ season_rounds(rep.rounds) }}
+{{ pages_instead(rep.instead) }}
 {% endblock %}

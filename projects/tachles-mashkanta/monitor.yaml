@@ -1,5 +1,34 @@
 # Daily measurement, approved by the owner on 2026-11-21. Sizes come from calibration (docs/providers.md):
-# 60 prompts x 1 repeat, 8 days on each side of a change. Only ChatGPT, the one engine that shows what it read.
-max_runs_per_month: 2000   # about 1,860 in a 31-day month; a round that would pass this is not started
+# 60 prompts x 1 repeat, 8 days on each side of a change.
+# Gemini and AI Mode: 20 questions (second wording of each topic). They answer citations only; what they read is unknown
+# (rule 8). Both stay off until .env has MEASURE_MORE_ENGINES=1 and BRIGHTDATA_MAX_CALLS of at least 4500. All of it is inside Bright Data's 5,000 free records a month, together with the other project and the seasonal runs.
+max_runs_per_month: 3200   # 3,100 in a 31-day month (1,860 + 620 + 620); a round that would pass this is not started
 engines:
-  chatgpt: {provider: brightdata, reps: 1, variants: all}
+  chatgpt:
+    provider: brightdata
+    reps: 1
+    variants: all
+    pages_from: "2026-11-18"  # before this day only sites were reported, so which of our pages was cited is unknown
+    # First day of each new way this provider reports pages read. Reads are not comparable across these days
+    # (rule 7). Checked in prod.db on 2026-12-25.
+    read_breaks:
+      - "2026-11-18"  # 15-17 Nov: sites only, every page read is stored as the site's homepage
+      - "2026-12-16"  # pages read but not cited: about 0.3 -> 3.8 per answer, across sites
+    # The mix of cited sites shifted on this day; whether the engine or the provider changed is unknown. A before/after
+    # on citations ends or starts here. Checked in prod.db on 2026-12-26 (skeptic review of the change detector).
+    citation_breaks:
+      - "2026-12-18"
+  gemini:
+    provider: brightdata
+    reps: 1
+    variants: [1]
+    min_call_guard: 4500   # off until the owner has checked that the free tier covers it
+    # Calibration (15-19 Nov) moved while it ran (1.6 -> 4.8 cited sites per answer), so it is not a baseline for these
+    # rounds. Never compare across this day.
+    citation_breaks:
+      - "2026-12-26"
+  ai_mode:
+    provider: brightdata
+    reps: 1
+    variants: [1]
+    min_call_guard: 4500   # no noise data yet: the first 14 days are its calibration

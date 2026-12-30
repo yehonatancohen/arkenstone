@@ -189,3 +189,4 @@ Design: before/after on the same questions, same provider and engine, MDE 10 poi
 - **Perplexity: no number.** One repeat only, so noise types cannot be separated. The 18 failures on tachles were our own rate: `scrapellm 429: max 5 request(s) per minute`, not provider instability.
 - **parties247: no number.** Only 3 intents (9 prompts).
 - tachles-mashkanta itself was cited 0 times on ChatGPT and Gemini, so the noise is measured on competitors.
+- **Update 2026-12-26:** answers with no source list now count as unknown (10%, not 6%), so the same calculation gives 8.25 days, shown as 9 (1,196 records). 8 days still give 79% power, so the minimum in the app stays 8.

@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT))
 os.environ.setdefault("BRIGHTDATA_LEDGER", str(ROOT / "data" / "brightdata_calls.jsonl"))
 
 from geo.core import db  # noqa: E402
-from geo.orchestrator.monitor import chosen_prompts, month_runs, plan_round  # noqa: E402
+from geo.orchestrator.monitor import chosen_prompts, guard_note, month_runs, plan_round  # noqa: E402
 from geo.orchestrator.run import collect_planned, run_until_done  # noqa: E402
 
 
@@ -43,6 +43,9 @@ def main():
         used = month_runs(conn, args.project, args.day[:7])
         for e, spec in plan["engines"].items():
             n = len(chosen_prompts(bank, spec.get("variants", "all"))) * spec["reps"]
+            if waits := guard_note(e, spec):
+                print(waits)
+                continue
             print(f"{e} via {spec['provider']}: {n} runs a day. Used this month: {used}/{plan['max_runs_per_month']}")
         return
 

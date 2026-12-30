@@ -1,0 +1,24 @@
+# Daily measurement: the positive control, and proof the tools are not built for one site.
+# 9 questions on 3 topics is small: a 10-point rise is seen in 33-87% of cases on ChatGPT and 25-36% on Gemini.
+# Collected only with MEASURE_MORE_ENGINES=1 and BRIGHTDATA_MAX_CALLS of at least 4500 in .env (see min_call_guard).
+max_runs_per_month: 600   # 558 in a 31-day month
+engines:
+  chatgpt:
+    provider: brightdata
+    reps: 1
+    variants: all
+    min_call_guard: 4500
+    pages_from: "2026-11-18"
+    read_breaks:
+      - "2026-11-18"
+      - "2026-12-16"
+    # The mix of sites ChatGPT cites shifted on this day (seen on Tachles, see its monitor.yaml).
+    citation_breaks:
+      - "2026-12-18"
+  gemini:
+    provider: brightdata
+    reps: 1
+    variants: all
+    min_call_guard: 4500
+    citation_breaks:
+      - "2026-12-26"   # the calibration days are not a baseline, as for the other project

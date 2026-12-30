@@ -30,6 +30,7 @@ from geo.collector.adapters.brightdata import BrightDataAdapter, calls_used  # n
 from geo.core import db  # noqa: E402
 from geo.core.schema import RunRequest  # noqa: E402
 from geo.orchestrator.run import parse_collected, poll_submitted  # noqa: E402
+from geo.parser.normalize import brand_entities  # noqa: E402
 
 # Same prompts as the cloro explore-* batches
 PROMPTS = {"tachles-mashkanta": ["refinance-calculator:1", "advisor-recommend:1"],
@@ -81,7 +82,7 @@ def cmd_collect(conn):
     for r in rows:
         out = poll_submitted(conn, r["project"], r["batch_id"], workers=1)
         cfg, _ = project(r["project"])
-        entities = {cfg["name"]: cfg["aliases"], **{c["name"]: c["aliases"] for c in cfg.get("competitors", [])}}
+        entities = brand_entities(cfg)
         parsed = parse_collected(conn, cfg["domain"], entities, cfg["name"], r["project"], r["batch_id"])
         print(f"{r['batch_id']} ({r['project']}): {out}, parsed {parsed}")
     print(f"calls used {calls_used()}")

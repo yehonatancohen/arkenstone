@@ -20,7 +20,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from geo.collector.adapters import get_adapter
 from geo.core import db
 from geo.core.schema import ProviderError, RunRequest
-from geo.parser.normalize import domain_of, find_mentions
+from geo.parser.normalize import brand_entities, cited_domains, domain_of, find_mentions
 
 
 def _request(row) -> RunRequest:
@@ -133,7 +133,7 @@ def parse_collected(conn, target_domain: str, entities: dict[str, list[str]], ta
         with conn:  # one transaction per run: its mentions, citations and status change together
             for table in ("mention", "citation", "retrieval", "search_query", "engine_entity"):
                 conn.execute(f"DELETE FROM {table} WHERE run_id = ?", (row["id"],))
-            for i, (name, _pos) in enumerate(find_mentions(norm.get("answer_text"), entities)):
+            for i, (name, _pos) in enumerate(find_mentions(norm.get("answer_text"), entities, cited_domains(norm))):
                 conn.execute("INSERT INTO mention VALUES (?,?,?,?)",
                              (row["id"], name, int(name == target_name), i + 1))
             for s in norm.get("sources") or []:
@@ -147,7 +147,8 @@ def parse_collected(conn, target_domain: str, entities: dict[str, list[str]], ta
                               int(d == target_domain), r.get("title"), r.get("pub_date")))
             for i, q in enumerate(norm.get("search_queries") or []):
                 conn.execute("INSERT INTO search_query VALUES (?,?,?)", (row["id"], i + 1, q))
-            target_aliases = {a.lower() for a in entities.get(target_name, [])} | {target_name.lower()}
+            target = entities.get(target_name, [])
+            target_aliases = {a.lower() for a in (target["aliases"] if isinstance(target, dict) else target)} | {target_name.lower()}
             for i, ent in enumerate(norm.get("entities") or []):
                 name = ent.get("name") or ""
                 conn.execute("INSERT INTO engine_entity VALUES (?,?,?,?,?)",
@@ -198,7 +199,7 @@ def tick(conn, cfg: dict, project: str, batch_id: str | None = None, workers: in
     collected["collected"] += polled["collected"]
     collected["failed"] += polled["failed"]
     collected["pending"] = polled["pending"]
-    entities = {cfg["name"]: cfg["aliases"], **{c["name"]: c["aliases"] for c in cfg.get("competitors", [])}}
+    entities = brand_entities(cfg)
     parsed = parse_collected(conn, cfg["domain"], entities, cfg["name"], project, batch_id)
     return {"released": released, **collected, "retried": retried, "parsed": parsed}
 

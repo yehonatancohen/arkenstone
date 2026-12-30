@@ -6,14 +6,23 @@ aliases: ["Parties24/7", "Parties 24/7", "parties247", "פרטיז 24/7", "פא�
 country: IL
 language: he
 
+# Seasonal question banks, as the client page names them (key = the bank file's `version`).
+bank_names:
+  sylvester-2026-1: סילבסטר
+  purim-2027-1: פורים
+
 # DRAFT (Claude, 2026-11-15). TODO (owner): real competitors.
 competitors:
   - name: "Go Out"
     aliases: ["Go Out", "גו אאוט", "goout"]
   - name: "Eventim"
-    aliases: ["Eventim", "איוונטים"]
+    domain: eventim.co.il
+    aliases: ["Eventim"]
+    ambiguous_aliases: ["איוונטים"]   # also slang for "events"
   - name: "Leaan"
-    aliases: ["Leaan", "לאן"]
+    domain: leaan.co.il
+    aliases: ["Leaan"]
+    ambiguous_aliases: ["לאן"]   # also "where to"
 
 budget:
   monthly_usd: 30

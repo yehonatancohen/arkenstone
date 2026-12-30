@@ -14,6 +14,7 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from geo.core import db  # noqa: E402
+from geo.report import breaks  # noqa: E402
 from geo.report.funnel import build, render  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,4 +35,7 @@ if __name__ == "__main__":
     if not batches:
         sys.exit("no batches given or found")
     print(f"batches: {len(batches)}")
-    print(render(build(conn, batches, cfg["domain"]), cfg["name"]))
+    files = [ROOT / "projects" / a.project / f for f in ("calibration.yaml", "monitor.yaml")]
+    plans = [yaml.safe_load(f.read_text(encoding="utf-8")) for f in files if f.exists()]
+    print(render(build(conn, batches, cfg["domain"], breaks.by_series(*plans),
+                       breaks.by_series(*plans, key="citation_breaks")), cfg["name"]))
