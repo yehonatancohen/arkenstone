@@ -13,6 +13,15 @@
   {%- endif -%}
 {%- endmacro %}
 
+{# a pooled citation rate after a citation break (breaks.citation_window) #}
+{% macro cannot_tell(since) -%}
+<span class="pill off" title="נמדדו מעט מדי ימים מאז {{ since[8:] }}/{{ since[5:7] }}, היום שממנו הציטוטים נספרים מחדש">אי אפשר לדעת</span>
+{%- endmacro %}
+
+{% macro from_day(since) -%}
+{%- if since %}<span class="small muted">מאז {{ since[8:] }}/{{ since[5:7] }}</span>{% endif -%}
+{%- endmacro %}
+
 {% macro chev() -%}
 <svg class="chev" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M7.5 2.5 4 6l3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
 {%- endmacro %}
@@ -22,3 +31,90 @@
   {%- elif v -%}<span class="pill good">{{ yes }}</span>
   {%- else -%}<span class="pill off">{{ no }}</span>{%- endif -%}
 {%- endmacro %}
+
+{# detected changes in the engine or the provider (data.engine_breaks) #}
+{% set SIGNAL = {'cites_any': 'תשובות שמצטטות מישהו', 'sites_per_answer': 'אתרים מצוטטים בתשובה', 'uncited_reads': 'דפים שנקראו ולא צוטטו, לתשובה',
+  'searched': 'תשובות שסומנו כחיפוש ברשת', 'failed': 'ריצות שנכשלו', 'page_addresses': 'ציטוטים עם כתובת דף מלאה', 'reads_reported': 'תשובות עם דיווח מה נקרא',
+  'citations_reported': 'תשובות עם דיווח מה צוטט', 'turnover': 'כמה האתרים המצוטטים שונים מהרגיל', 'model': 'שם המודל'} %}
+{% macro engine_break(e) %}
+<div class="fix">
+  <div class="fix__head"><span class="pill {{ 'off' if e.looks_like == 'unknown' else 'warn' }}">{{ {'provider': 'נראה כמו שינוי בדיווח של הספק', 'engine': 'נראה כמו שינוי במנוע', 'unknown': 'אי אפשר לדעת אם זה המנוע או הספק'}[e.looks_like] }}</span>
+    <b>{{ e.engine|eng }}, {{ e.day[8:] }}/{{ e.day[5:7] }}</b></div>
+  {% for b in e.breaks %}<div>{{ SIGNAL[b.signal] }} (בערך מ־{{ b.day[8:] }}/{{ b.day[5:7] }}):
+    {% if b.z is none %}<span dir="auto">{{ b.before }}</span> ← <span dir="auto">{{ b.after }}</span>
+    {% elif b.signal in ('uncited_reads', 'sites_per_answer') %}{{ '%.1f'|format(b.before) }} ← {{ '%.1f'|format(b.after) }}
+    {% else %}{{ b.before|pct }} ← {{ b.after|pct }}{% endif %}
+    {% if b.movers %}<div class="small muted">זזו הכי הרבה: {% for m in b.movers %}<span class="dom">{{ m.domain }}</span> {{ m.before|pct }} ← {{ m.after|pct }}{% if not loop.last %} · {% endif %}{% endfor %}</div>{% endif %}</div>{% endfor %}
+  <div class="small muted">התגלה ב־{{ e.seen[8:] }}/{{ e.seen[5:7] }}.
+    {% if e.affects_reads %}{% if e.listed %}כבר רשום ב־<code dir="ltr">read_breaks</code>.{% else %}הצעה: להוסיף ל־<code dir="ltr">read_breaks</code> את <code dir="ltr">"{{ e.day }}"</code>. שום דבר לא נרשם לבד.{% endif %}{% endif %}</div>
+</div>
+{% endmacro %}
+
+{% macro engine_alerts(found, checks=none) %}
+{% set unchecked = checks.unchecked if checks else [] %}
+{% if found or unchecked %}
+{% set recent = found|selectattr('recent')|list %}{% set old = found|rejectattr('recent')|list %}
+<h2>שינויים במדידה עצמה</h2>
+<p class="hint">ימים שבהם המנוע או הספק השתנו, בלי קשר לאתר שלנו (הוא לא נספר כאן). השוואה בין לפני לאחרי יום כזה פחות אמינה.</p>
+{% if recent %}<div class="card fixes">{% for e in recent %}{{ engine_break(e) }}{% endfor %}</div>
+{% elif not checks or checks.checked %}<p class="small muted">אין שינוי חדש בשבועיים האחרונים{% if unchecked %} בסדרות שנבדקו{% endif %}.</p>{% endif %}
+{% if unchecked %}<div class="card fixes">{% for u in unchecked %}
+  <div class="fix"><div class="fix__head"><span class="pill off">לא נבדק</span> <b>{{ u.engine|eng }}</b> <span class="small muted" dir="ltr">{{ u.provider }}</span></div>
+    <div class="small muted">{% if u.days < u.need %}צריך לפחות {{ u.need }} ימי מדידה עם מספיק שאלות, ויש {{ u.days }}.
+    {% else %}לא נמדד מאז {{ u.last[8:] }}/{{ u.last[5:7] }}, אז שינוי מאוחר יותר לא יתגלה. יש רק {{ u.days }} ימי מדידה, ושינוי בשלושת הראשונים לא יכול להתגלות.{% endif %}</div></div>{% endfor %}
+</div>{% endif %}
+{% if old %}<details class="more"><summary>קודם: {{ old|length }}</summary><div class="card fixes">{% for e in old %}{{ engine_break(e) }}{% endfor %}</div></details>{% endif %}
+{% endif %}
+{% endmacro %}
+
+{% macro dm(day) %}{{ day[8:] }}/{{ day[5:7] }}{% endmacro %}
+
+{# single rounds of the seasonal question banks (client_extra.rounds): one table per bank and day, never compared #}
+{% macro season_rounds(banks) %}
+{% if banks %}
+<h2 id="rounds">שאלות עונתיות</h2>
+<p class="hint">כל טבלה היא צילום של יום אחד, בשאלות העונתיות בלבד. שני ימים אינם מגמה, ולכן לא משווים ביניהם. הטווח מתחת לכל אחוז אומר כמה הוא יכול להשתנות.</p>
+{% for b in banks %}{% for day, rows in b.days.items() %}
+<h3 class="round">{{ b.name }} · {{ dm(day) }}/{{ day[:4] }}</h3>
+<div class="tbl"><table class="rounds">
+  <thead><tr><th>מנוע</th><th>אנחנו מצוטטים</th><th>מוזכרים בשם</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr>
+      <td class="name">{{ r.engine|eng }}<div class="small muted">{{ r.n }} תשובות ל־{{ r.questions }} שאלות{% if r.surface != 'ui' %} · <span dir="ltr">{{ r.surface }}</span>{% endif %}</div></td>
+      {% for x in (r.cited, r.named) %}<td>{% if x.n %}{{ rate(x, True) }}<div class="small muted">{{ x.hits }} מתוך {{ x.n }}</div>{% else %}<span class="unk">לא ידוע</span>{% endif %}</td>{% endfor %}
+    </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endfor %}{% endfor %}
+{% endif %}
+{% endmacro %}
+
+{# pages cited on questions where an engine never cited us (client_extra.instead) #}
+{% macro page_item(p) %}
+<li><a href="{{ p.url }}" rel="noreferrer noopener" target="_blank" dir="ltr">{{ p.text }}</a>
+  <div class="small muted">{% for e, n in p.by.items() %}{{ e|eng }}: {{ n }} תשובות{% if not loop.last %} · {% endif %}{% endfor %} · בימים {% for d in p.days %}{{ dm(d) }}{% if not loop.last %}, {% endif %}{% endfor %}</div></li>
+{% endmacro %}
+
+{% macro pages_instead(banks) %}
+{% if banks %}
+<h2 id="pages">דפים להסתכל עליהם</h2>
+<p class="hint">שאלות שבהן מנוע מסוים לא ציטט אותנו אף פעם, והדפים שהוא ציטט. זו רשימה לבדיקה, לא המלצה: לא ידוע למה הדפים האלה נבחרו.</p>
+{% for b in banks %}
+<h3 class="round">{{ 'שאלות ' ~ b.name if b.name else 'השאלות הקבועות' }} ({{ b.questions|length }})</h3>
+<div class="card instead">
+{% for q in b.questions %}
+  <details>
+    <summary>{{ q.prompt }}</summary>
+    <div class="small muted">{% for e, c in q.engines.items() %}{{ e|eng }}: צוטטנו ב־0 מתוך {{ c.n }} תשובות{% if c.with_pages < c.n %} (כתובות דפים ידועות ב־{{ c.with_pages }}){% endif %}. {% endfor %}{% for e, c in q.cited_us.items() %}{{ e|eng }} כן ציטט אותנו ({{ c.hits }} מתוך {{ c.n }}). {% endfor %}{% if q.unknown %}ב־{{ q.unknown }} תשובות לא ידוע מה צוטט.{% endif %}</div>
+    {% if q.pages %}
+    <ul>{% for p in q.pages[:5] %}{{ page_item(p) }}{% endfor %}</ul>
+    {% if q.pages|length > 5 %}<details class="more"><summary>עוד {{ q.pages|length - 5 }} דפים</summary><ul>{% for p in q.pages[5:] %}{{ page_item(p) }}{% endfor %}</ul></details>{% endif %}
+    {% else %}<p class="small muted">אין כתובות דפים להציג.</p>{% endif %}
+  </details>
+{% endfor %}
+</div>
+{% endfor %}
+{% endif %}
+{% endmacro %}

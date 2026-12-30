@@ -5,8 +5,10 @@ prompts missing from today's batch, so a crash mid-way never pays for the same p
 """
 from __future__ import annotations
 
+import os
 from collections import Counter
 
+from geo.collector.adapters.brightdata import call_cap
 from geo.core import db
 from geo.core.schema import RunRequest
 
@@ -19,6 +21,15 @@ def chosen_prompts(bank: dict, variants) -> list[tuple[str, int, str]]:
     return out
 
 
+def guard_note(engine: str, spec: dict) -> str | None:
+    """Why this engine is not collected on this machine, or None when it is. The switch is separate from the call guard:
+    a guard that was already high must not start new engines when this code arrives."""
+    need = spec.get("min_call_guard")
+    if need and (os.getenv("MEASURE_MORE_ENGINES") != "1" or call_cap() < need):
+        return f"{engine}: off, needs MEASURE_MORE_ENGINES=1 and BRIGHTDATA_MAX_CALLS of at least {need} (now {call_cap()})"
+    return None
+
+
 def month_runs(conn, project: str, month: str) -> int:
     """Runs of this month's rounds that can cost money (failed records are free)."""
     return conn.execute(
@@ -28,10 +39,15 @@ def month_runs(conn, project: str, month: str) -> int:
 
 
 def plan_round(conn, project: str, cfg: dict, bank: dict, plan: dict, day: str) -> tuple[list[str], list[str]]:
-    """Returns (batch ids to run, notes). A round that would pass the monthly cap is not started at all."""
+    """Returns (batch ids to run, notes). A round that would pass the monthly cap is not started at all.
+    min_call_guard: the engine is collected only with MEASURE_MORE_ENGINES=1 and a call guard (BRIGHTDATA_MAX_CALLS) of at
+    least this, so that an added series cannot use up the guard and stop the main one late in the month."""
     version, cap = str(bank.get("version")), int(plan["max_runs_per_month"])
     batches, notes = [], []
     for engine, spec in plan["engines"].items():
+        if waits := guard_note(engine, spec):
+            notes.append(waits)
+            continue
         label = f"monitor-{engine}-{day}"
         old = conn.execute("SELECT id FROM batch WHERE project = ? AND label = ?", (project, label)).fetchone()
         have = Counter()

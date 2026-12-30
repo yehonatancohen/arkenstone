@@ -62,6 +62,11 @@ def calls_used() -> int:
     return sum(1 for line in p.read_text(encoding="utf-8").splitlines() if line.strip()) if p.exists() else 0
 
 
+def call_cap() -> int:
+    """Most records this machine may request in a month (the guard, not the provider's free quota)."""
+    return int(os.getenv("BRIGHTDATA_MAX_CALLS", "3000"))
+
+
 def paid_calls() -> int:
     """POST calls (trigger/scrape) this UTC month = records requested. The free tier renews monthly.
     Polls and downloads are free and not capped. A line with no timestamp counts, so the guard errs towards refusing."""
@@ -112,7 +117,7 @@ class BrightDataAdapter:
     def _http(self, method: str, path: str, **kw) -> httpx.Response:
         if not self.api_key:
             raise ProviderError("BRIGHTDATA_API_KEY is not set", permanent=True)
-        cap = int(os.getenv("BRIGHTDATA_MAX_CALLS", "3000"))
+        cap = call_cap()
         used = calls_used()
         if method == "POST" and paid_calls() >= cap:
             raise BudgetExceeded(paid_calls(), cap)

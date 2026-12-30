@@ -21,9 +21,10 @@ from urllib.parse import quote
 import yaml
 
 from geo.estimator import variance
+from geo.estimator.clustered import MIN_QUESTIONS as MIN_CLUSTERS
 from geo.estimator.rates import wilson
-from geo.parser.normalize import find_mentions
-from geo.report import calibration, funnel, site_loop
+from geo.parser.normalize import brand_entities, find_mentions
+from geo.report import breaks, calibration, changes as engine_changes, client_extra, funnel, site_loop
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -162,6 +163,7 @@ def warm(path: Path | None = None) -> None:
             noise(conn, p)
             power_plan(conn, p)
             client_report(conn, p)
+            engine_breaks(conn, p)
             if p["page_map"]:
                 cached(conn, f"site_runs:{p['id']}", lambda: site_loop.ai_runs(conn, p["id"], p["cfg"]["domain"]))
     conn.close()
@@ -293,13 +295,58 @@ def _snapshot(conn, pid: str, kind: str) -> dict | None:
     return {**json.loads(r["raw_json"]), "_range": (r["range_from"], r["range_to"]), "_at": r["fetched_at"]} if r else None
 
 
+ALERT_DAYS = 14   # a break in the last two weeks is an alert; older ones are history
+
+
+def engine_breaks(conn, p: dict) -> list[dict]:
+    """Detected changes in the engine or the provider, newest first. Proposed only: nothing is written to monitor.yaml."""
+    today = date.today()   # not cached: an alert has to age while the data stands still
+    return [{**e, "recent": (today - date.fromisoformat(e["day"])).days <= ALERT_DAYS} for e in _detected(conn, p)[0]]
+
+
+def engine_checks(conn, p: dict) -> dict:
+    """Which series the detector could not check, so that no alert is not read as fine. days = usable days."""
+    series, need = _detected(conn, p)[1], engine_changes.MIN_BEFORE + engine_changes.MIN_AFTER
+    unchecked = [{**s, "need": need} for s in series if s["days"] < need or
+                 (date.today() - date.fromisoformat(s["last"])).days > ALERT_DAYS]
+    return {"checked": len(series) - len(unchecked), "unchecked": unchecked}
+
+
+def _detected(conn, p: dict) -> tuple[list[dict], list[dict]]:
+    return cached(conn, f"breaks:{p['id']}", lambda: _detect(conn, p))
+
+
+def _detect(conn, p: dict) -> tuple[list[dict], list[dict]]:
+    listed, out, series = breaks.by_series(p.get("plan"), p.get("monitor")), [], []
+    for (engine, provider, _surface, _version), rows in engine_changes.load(conn, p["id"], p["cfg"]["domain"]).items():
+        days = engine_changes.usable_days(rows)
+        series.append({"engine": engine, "provider": provider, "days": len(days), "last": days[-1] if days else None})
+        for e in engine_changes.events(engine_changes.scan(rows)):
+            near = [b for b in listed.get((engine, provider), []) if abs((date.fromisoformat(b) - date.fromisoformat(e["day"])).days) <= 1]
+            out.append({**e, "engine": engine, "provider": provider, "listed": bool(near)})
+    return sorted(out, key=lambda e: e["day"], reverse=True), series
+
+
 def site_report(conn, p: dict) -> dict:
     """Where each question breaks, the fix, and whether shipped changes moved ChatGPT."""
     state, metrics = _snapshot(conn, p["id"], "state"), _snapshot(conn, p["id"], "metrics")
     changes = (state or {}).get("changes") or []
     runs = cached(conn, f"site_runs:{p['id']}", lambda: site_loop.ai_runs(conn, p["id"], p["cfg"]["domain"]))
-    qs = site_loop.questions(runs, p["page_map"] or {}, p["bank"], metrics, changes)
+    monitored = ((p.get("monitor") or {}).get("engines") or {}).get(site_loop.ENGINE) or {}
+    plan_spec = ((p.get("plan") or {}).get("engines") or {}).get(site_loop.ENGINE) or {}
+    provider = monitored.get("provider") or plan_spec.get("provider")
+    read_breaks = breaks.by_series(p.get("plan"), p.get("monitor")).get((site_loop.ENGINE, provider))
+    citation_breaks = breaks.by_series(p.get("plan"), p.get("monitor"), key="citation_breaks").get((site_loop.ENGINE, provider))
+    qs = site_loop.questions(runs, p["page_map"] or {}, p["bank"], metrics, changes, read_breaks, citation_breaks)
     fixes = [q for q in qs if q["stage"] != "cited"]
+    found = [e for e in engine_breaks(conn, p) if (e["engine"], e["provider"]) == (site_loop.ENGINE, provider)]
+    judged = site_loop.evaluate(runs, p["page_map"] or {}, changes, read_breaks, monitored.get("pages_from"),
+                                citation_breaks)
+    checks = engine_checks(conn, p)
+    checks["unchecked"] = [u for u in checks["unchecked"] if (u["engine"], u["provider"]) == (site_loop.ENGINE, provider)]
+    for c in judged:
+        c["breaks"] = [e["day"] for e in found if c["status"] == "measured" and
+                       abs((date.fromisoformat(e["day"]) - date.fromisoformat(c["shipped"])).days) <= site_loop.WINDOW_DAYS]
     funnel = {e["name"]: e["sessions"] for e in (metrics or {}).get("events") or []}
     stale = []
     for source in (state or {}).get("sources") or []:
@@ -317,12 +364,14 @@ def site_report(conn, p: dict) -> dict:
     return {"connected": bool(state and metrics), "synced": (state or {}).get("_at"), "range": (metrics or {}).get("_range"),
             "totals": (metrics or {}).get("totals"), "funnel": funnel, "stale": stale, "questions": qs,
             "top": fixes[:5], "rest": fixes[5:], "stages": Counter(q["label"] for q in qs),
-            "changes": site_loop.evaluate(runs, p["page_map"] or {}, changes), "ai_runs": len(runs),
-            "min_days": site_loop.MIN_DAYS, "monitor": _monitor_days(conn, p["id"])}
+            "changes": judged, "breaks": found, "checks": checks,
+            "ai_runs": len(runs),
+            "min_days": site_loop.MIN_DAYS, "window_days": site_loop.WINDOW_DAYS,
+            "min_questions": MIN_CLUSTERS, "monitor": _monitor_days(conn, p["id"])}
 
 
 def _monitor_days(conn, pid: str) -> dict:
-    days = [r["d"] for r in conn.execute("SELECT DISTINCT substr(b.label, -10) d FROM batch b JOIN run r ON r.batch_id = b.id "
+    days = [r["d"] for r in conn.execute("SELECT DISTINCT substr(b.label, -10) d FROM batch b CROSS JOIN run r ON r.batch_id = b.id "
                                          "WHERE b.project = ? AND b.label LIKE ? AND r.status = 'parsed' ORDER BY d",
                                          (pid, f"monitor-{site_loop.ENGINE}-%"))]
     return {"days": len(days), "last": days[-1] if days else None}
@@ -375,7 +424,7 @@ def _power_plan(conn, p: dict) -> dict[str, dict]:
             by_day[d].append((s, m))
         counts = Counter(d for _, _, s, _ in runs for d in s)
         fits = []
-        for dom, hits in counts.items():
+        for dom, hits in calibration.most_common(counts):
             if 0.10 <= hits / len(runs) <= 0.90:
                 c = variance.components([(q, d, int(dom in s)) for q, d, s, _ in runs])
                 if c:
@@ -425,7 +474,7 @@ def _client_runs(conn, pid: str, engine: str, provider: str):
     """Calibration + daily monitor batches on the engine's primary provider only (rules 4 & 7: never fold in
     exploration runs from another provider or surface)."""
     return conn.execute(
-        "SELECT r.id, r.intent_id, r.prompt_id, r.normalized_json, b.label FROM run r JOIN batch b ON b.id = r.batch_id "
+        "SELECT r.id, r.intent_id, r.prompt_id, r.normalized_json, b.label FROM batch b CROSS JOIN run r ON r.batch_id = b.id "
         "WHERE b.project = ? AND (b.label LIKE ? OR b.label LIKE ?) AND r.provider = ? AND r.status = 'parsed'",
         (pid, f"calib-{engine}-%", f"monitor-{engine}-%", provider)).fetchall()
 
@@ -439,13 +488,16 @@ def _client_report(conn, p: dict) -> dict:
     me, my_name = cfg["domain"], cfg["name"]
     focus = focus_domains(cfg)
     brands = [my_name] + [c["name"] for c in cfg.get("competitors") or []]
-    entities = {my_name: cfg.get("aliases") or [my_name],
-                **{c["name"]: c.get("aliases") or [c["name"]] for c in cfg.get("competitors") or []}}
+    entities = brand_entities(cfg)
+    answers, pages_from = [], {}  # for the pages cited where we are not (client_extra)
     intents = {it["id"]: it for it in (p["bank"].get("intents") or [])}
     plan_engines = (p["plan"] or {}).get("engines") or {}
     mon_engines = (p.get("monitor") or {}).get("engines") or {}
     engines = list(dict.fromkeys([*plan_engines.keys(), *mon_engines.keys()]))
     out = {"engines": [], "brands": brands, "focus": focus}
+    read_breaks = breaks.by_series(p["plan"], p.get("monitor"))
+    citation_breaks = breaks.by_series(p["plan"], p.get("monitor"), key="citation_breaks")
+    out["min_days"] = site_loop.MIN_DAYS
     for e in engines:
         provider = (plan_engines.get(e) or mon_engines.get(e) or {}).get("provider")
         rows = _client_runs(conn, p["id"], e, provider) if provider else []
@@ -453,19 +505,17 @@ def _client_report(conn, p: dict) -> dict:
             out["engines"].append({"engine": e, "runs": 0})
             continue
         batch_ids = [r["id"] for r in conn.execute(
-            "SELECT DISTINCT b.id FROM batch b JOIN run r ON r.batch_id = b.id "
+            "SELECT DISTINCT b.id FROM batch b CROSS JOIN run r ON r.batch_id = b.id "
             "WHERE b.project = ? AND (b.label LIKE ? OR b.label LIKE ?) AND r.provider = ? AND r.status = 'parsed'",
             (p["id"], f"calib-{e}-%", f"monitor-{e}-%", provider))]
-        fun = funnel.build(conn, batch_ids, me).get(e)
+        fun = funnel.build(conn, batch_ids, me, read_breaks, citation_breaks).get(e)
+        first_pages = ((mon_engines.get(e) or {}).get("pages_from"))
+        if first_pages:
+            pages_from[(e, provider)] = str(first_pages)
         calib_days = {day_of(r["label"]) for r in rows if r["label"].startswith(f"calib-{e}-")}
         monitor_days = {day_of(r["label"]) for r in rows if r["label"].startswith(f"monitor-{e}-")}
         ids = [r["id"] for r in rows]
-        engine_named_us: set[str] = set()  # runs where the engine itself tagged our business as an entity
-        for chunk in range(0, len(ids), 500):
-            part = ids[chunk:chunk + 500]
-            q = ",".join("?" * len(part))
-            engine_named_us |= {m["run_id"] for m in conn.execute(
-                f"SELECT run_id FROM engine_entity WHERE is_target = 1 AND run_id IN ({q})", part)}
+        engine_named_us = _engine_named(conn, ids)
 
         per = []
         for r in rows:
@@ -473,22 +523,32 @@ def _client_report(conn, p: dict) -> dict:
             st = calibration.stage_sets(conn, r)
             # Brands are matched against the CURRENT project.yaml (same matcher as the orchestrator), not the
             # stored mention table: a competitor added after the runs were parsed would otherwise show a false 0.
-            text = n.get("answer_text")
-            named = None
-            if text is not None:
-                named = {name for name, _ in find_mentions(text, entities)}
-                if r["id"] in engine_named_us:
-                    named.add(my_name)
+            named = _named(n, st, entities, my_name if r["id"] in engine_named_us else None)
+            it = intents.get(r["intent_id"]) or {}
+            answers.append({"bank": None, "question": r["intent_id"], "prompt": _plain_question(it) or r["intent_id"],
+                            "engine": e, "provider": provider, "day": day_of(r["label"]), "cited": st["cited"],
+                            "pages": calibration.cited_pages(conn, r)})
             per.append({"intent": r["intent_id"], "day": day_of(r["label"]), "cited": st["cited"], "read": st["read"],
                         "named": named})
 
+        # Pooled citation rates count only since the latest citation break; with too few days since it, none at all.
+        cite_since, cite_short = breaks.citation_window({x["day"] for x in per}, citation_breaks.get((e, provider)),
+                                                        site_loop.MIN_DAYS)
+        if cite_short:
+            counted = []
+        else:
+            counted = [x for x in per if not cite_since or x["day"] >= cite_since]
+
         # who gets cited at all, and where we rank
-        cited_known = [x for x in per if x["cited"] is not None]
+        cited_known = [x for x in counted if x["cited"] is not None]
         counts = Counter(d for x in cited_known for d in x["cited"] if d)
-        ranking = [d for d, _ in counts.most_common()]
-        rank = ranking.index(me) + 1 if me in ranking else None
+        rank = 1 + sum(n > counts[me] for n in counts.values()) if counts[me] else None   # ties share the better place
 
         named_known = [x for x in per if x["named"] is not None]
+        if fun:  # the stored mention table predates later name rules; the page must not show two different numbers
+            stage = fun.stages["named"]
+            stage.hits, stage.known = sum(my_name in x["named"] for x in named_known), len(named_known)
+            stage.unknown = len(per) - stage.known
         brand_rates = [{"name": b, "me": b == my_name, **rate(sum(b in x["named"] for x in named_known),
                                                               len(named_known))} for b in brands]
 
@@ -496,16 +556,18 @@ def _client_report(conn, p: dict) -> dict:
         by_intent = defaultdict(list)
         for x in per:
             by_intent[x["intent"]].append(x)
+        citable = defaultdict(list)
+        for x in cited_known:
+            citable[x["intent"]].append(x)
         grid = []
         for iid, xs in by_intent.items():
-            ck = [x for x in xs if x["cited"] is not None]
+            ck = citable[iid]
             nk = [x for x in xs if x["named"] is not None]
             c = Counter(d for x in ck for d in x["cited"] if d and d != me)
-            best = c.most_common(1)[0] if c else None
+            best = calibration.most_common(c, 1)[0] if c else None
             it = intents.get(iid) or {}
-            prompts = it.get("prompts") or [""]
             grid.append({"intent": iid, "category": it.get("category"),
-                         "prompt": prompts[1] if len(prompts) > 1 else prompts[0],  # the plain-question variant
+                         "prompt": _plain_question(it),
                          "n": len(xs),
                          "cited": rate(sum(me in x["cited"] for x in ck), len(ck)),
                          "named": rate(sum(my_name in x["named"] for x in nk), len(nk)),
@@ -526,28 +588,81 @@ def _client_report(conn, p: dict) -> dict:
                          "named": rate(sum(my_name in x["named"] for x in nk), len(nk)), "comp": comp})
 
         recent_cut = set(sorted(by_day)[-7:])
-        recent_ck = [x for x in per if x["day"] in recent_cut and x["cited"] is not None]
+        recent_ck = [x for x in cited_known if x["day"] in recent_cut]
         recent_cited = rate(sum(me in x["cited"] for x in recent_ck), len(recent_ck))
 
         out["engines"].append({
             "engine": e, "provider": provider, "runs": len(rows),
             "days": sorted(by_day), "calib_days": len(calib_days), "monitor_days": len(monitor_days),
-            "funnel": fun, "recent_cited": recent_cited, "recent_window": len(recent_cut),
-            "rank": rank, "ranked": len(ranking), "top_cited": counts.most_common(10), "cited_n": len(cited_known),
-            "brands": brand_rates, "grid": grid, "by_day": days, "_per": per})
+            "funnel": fun, "read_since": breaks.since(by_day, read_breaks.get((e, provider))),
+            "recent_cited": recent_cited, "recent_window": len(recent_cut),
+            "rank": rank, "ranked": sum(n > 0 for n in counts.values()), "top_cited": calibration.most_common(counts, 10), "cited_n": len(cited_known),
+            "brands": brand_rates, "grid": grid, "by_day": days, "cite_since": cite_since, "cite_short": cite_short,
+            "_per": per, "_cited": [x["cited"] for x in cited_known]})
     out["domains"] = _domain_matrix(out["engines"], me, focus)
     for e in out["engines"]:
         e.pop("_per", None)
+        e.pop("_cited", None)
     out["brand_matrix"] = [{"name": b, "me": b == my_name,
                             "by": {e["engine"]: next((x for x in e.get("brands", []) if x["name"] == b), None)
                                    for e in out["engines"]}} for b in brands]
+
+    season = []
+    rows = client_extra.round_runs(conn, p["id"])
+    engine_named_us = _engine_named(conn, [r["id"] for r in rows])
+    for r in rows:
+        n = json.loads(r["normalized_json"])
+        st = calibration.stage_sets(conn, r)
+        named = _named(n, st, entities, my_name if r["id"] in engine_named_us else None)
+        first_pages = (mon_engines.get(r["engine"]) or {}).get("pages_from")
+        if first_pages:
+            pages_from[(r["engine"], r["provider"])] = str(first_pages)
+        season.append({"bank": r["intent_version"], "question": r["prompt_id"], "prompt": r["prompt"],
+                       "engine": r["engine"], "provider": r["provider"], "surface": r["surface"],
+                       "day": r["created_at"][:10], "cited": st["cited"],
+                       "named": None if named is None else my_name in named, "pages": calibration.cited_pages(conn, r)})
+    names = cfg.get("bank_names") or {}
+    out["rounds"] = client_extra.rounds(season, me, names)
+    # A list pools days, so like the tables above it starts at the latest citation break of its series (rules 7, 8).
+    seen = defaultdict(set)
+    for a in answers + season:
+        seen[(a["bank"], a["engine"], a["provider"])].add(a["day"])
+    starts = {k: breaks.since(days, citation_breaks.get(k[1:])) or "" for k, days in seen.items()}
+    current = [a for a in answers + season if a["day"] >= starts[(a["bank"], a["engine"], a["provider"])]]
+    out["instead"] = client_extra.instead(current, me, pages_from, names)
     return out
+
+
+def _plain_question(intent: dict) -> str:
+    prompts = intent.get("prompts") or [""]
+    return prompts[1] if len(prompts) > 1 else prompts[0]  # the plain-question variant
+
+
+def _engine_named(conn, ids: list[str]) -> set[str]:
+    """Runs where the engine itself tagged our business as an entity."""
+    found: set[str] = set()
+    for chunk in range(0, len(ids), 500):
+        part = ids[chunk:chunk + 500]
+        q = ",".join("?" * len(part))
+        found |= {m["run_id"] for m in conn.execute(
+            f"SELECT run_id FROM engine_entity WHERE is_target = 1 AND run_id IN ({q})", part)}
+    return found
+
+
+def _named(norm: dict, stages: dict, entities: dict, also: str | None) -> set[str] | None:
+    """Brands one answer names; None without an answer text. `also` = our name when the engine tagged us itself."""
+    text = norm.get("answer_text")
+    if text is None:
+        return None
+    named = {name for name, _ in find_mentions(text, entities, stages["cited"])}
+    return named | {also} if also else named
 
 
 def _domain_matrix(engines: list[dict], me: str, focus: list[str], top: int = 8) -> list[dict]:
     """Rows = domains (ours, listed competitors, then the most cited others), columns = engines: read and cited.
     Every cell is computed over that engine's runs, so a domain absent from an engine's answers shows 0 there,
-    while a stage the engine does not expose stays unknown (None)."""
+    while a stage the engine does not expose stays unknown (None). Reads count only from the engine's read_since on, and
+    citations come from `_cited` (already limited to the days since the latest citation break)."""
     domains = list(focus)
     for e in engines:
         domains += [d for d, _ in e.get("top_cited", [])[:top]]
@@ -559,10 +674,11 @@ def _domain_matrix(engines: list[dict], me: str, focus: list[str], top: int = 8)
             per = e.get("_per")
             if not per:
                 continue
-            ck = [x["cited"] for x in per if x["cited"] is not None]
-            rk = [x["read"] for x in per if x["read"] is not None]
+            ck = e["_cited"] if "_cited" in e else [x["cited"] for x in per if x["cited"] is not None]
+            since = e.get("read_since")
+            rk = [x["read"] for x in per if x["read"] is not None and (not since or x["day"] >= since)]
             by[e["engine"]] = {"cited": rate(sum(d in s for s in ck), len(ck)) if ck else None,
-                               "read": rate(sum(d in s for s in rk), len(rk)) if rk else None}
+                               "read": rate(sum(d in s for s in rk), len(rk)) if rk else None, "read_since": since}
         rows.append({"domain": d, "me": d == me, "competitor": d in focus[1:], "by": by})
 
     def pooled(r):  # share of all runs (every engine) that cited it: small engines do not dominate the order
@@ -580,7 +696,9 @@ def funnel_rows(f) -> list[dict]:
     for s in funnel.STAGES:
         st = f.stages[s]
         r = rate(st.hits, st.known) if st.known else None
-        out.append({"stage": s, "label": funnel.LABEL[s], "rate": r, "unknown": st.unknown})
+        out.append({"stage": s, "label": funnel.LABEL[s], "rate": r, "unknown": st.unknown,
+                    "since": f.read_since if s == "read" else f.cited_since if s == "cited" else None,
+                    "short": s == "cited" and f.cited_short})
     return out
 
 
@@ -627,7 +745,7 @@ def answers(conn, p: dict, prompt: str, limit: int = 300) -> list[dict]:
         n = json.loads(r["normalized_json"])
         st = calibration.stage_sets(conn, r)
         text = n.get("answer_text")
-        named = None if text is None else bool(find_mentions(text, {my_name: cfg.get("aliases") or [my_name]}))
+        named = None if text is None else bool(find_mentions(text, {my_name: brand_entities(cfg)[my_name]}, st["cited"]))
         out.append({"id": r["id"], "engine": r["engine"], "provider": r["provider"], "at": r["created_at"],
                     "label": r["label"], "cited": None if st["cited"] is None else me in st["cited"],
                     "read": None if st["read"] is None else me in st["read"], "named": named,

@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from geo.core import db  # noqa: E402
 from geo.orchestrator.run import parse_collected, renormalize  # noqa: E402
+from geo.parser.normalize import brand_entities  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -27,5 +28,5 @@ if __name__ == "__main__":
     cfg = yaml.safe_load((ROOT / "projects" / a.project / "project.yaml").read_text(encoding="utf-8"))
     conn = db.connect(str(ROOT / "data" / "geo.db"))
     n = renormalize(conn, a.project, a.batch)
-    ents = {cfg["name"]: cfg["aliases"], **{c["name"]: c["aliases"] for c in cfg.get("competitors", [])}}
+    ents = brand_entities(cfg)
     print(f"renormalized {n}, parsed {parse_collected(conn, cfg['domain'], ents, cfg['name'], a.project, a.batch)}")

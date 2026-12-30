@@ -152,7 +152,8 @@ def create_app(db_path=None) -> Flask:
         rep = data.client_report(c, p)
         for e in rep["engines"]:
             e["funnel_rows"] = data.funnel_rows(e.get("funnel"))
-        return render_template("client.html", p=p, rep=rep, status=data.calibration_status(c, p))
+        return render_template("client.html", p=p, rep=rep, breaks=data.engine_breaks(c, p),
+                               checks=data.engine_checks(c, p), status=data.calibration_status(c, p))
 
     @app.route("/tables")
     def tables():

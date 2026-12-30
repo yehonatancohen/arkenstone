@@ -122,6 +122,10 @@ RUN_COLUMNS = {
                             # re-submit returns the existing task instead of paying twice
 }
 
+REPORT_INDEX = """CREATE INDEX IF NOT EXISTS run_report ON run(
+    batch_id, status, project, provider, engine, surface, country, intent_id, prompt_id, id, intent_version,
+    params_json, created_at, updated_at, latency_ms, credits, normalized_json)"""
+
 MAX_ATTEMPTS = 3
 
 
@@ -138,6 +142,10 @@ def connect(path: str | None = None) -> sqlite3.Connection:
         if col not in have:
             conn.execute(f"ALTER TABLE run ADD COLUMN {col} {decl}")
     conn.execute("CREATE INDEX IF NOT EXISTS run_batch ON run(batch_id, status)")
+    # Columns stored after raw_json (~2 MB) can only be read from the table by walking the raw pages. This index holds
+    # everything the reports read from a run, so they never touch the raw data. A report that selects another column
+    # falls back to the slow path: add the column here too (tests/test_web.py checks the main queries).
+    conn.execute(REPORT_INDEX)
     conn.commit()
     return conn
 

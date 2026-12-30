@@ -183,6 +183,15 @@ td.cell { max-width: 320px; overflow-wrap: anywhere; font-size: 13px; }
 details.more > summary { cursor: pointer; color: var(--accent); font-size: 14px; margin: 12px 0; list-style: none; }
 details.more > summary::-webkit-details-marker { display: none; }
 
+/* ---------- client page: seasonal rounds, pages cited instead ---------- */
+h3.round { margin: 22px 0 8px; }
+.instead { padding-block: 4px; }
+.instead > details { border-bottom: 1px solid var(--line); padding: 10px 0; }
+.instead > details:last-child { border-bottom: 0; }
+.instead > details > summary { cursor: pointer; font-weight: 500; }
+.instead ul { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 10px; }
+.instead a { display: block; text-align: left; overflow-wrap: anywhere; font-size: 14px; }
+
 @media (max-width: 760px) {
   main { padding: 24px 16px 60px; }
   header.top .in { padding: 8px 16px; gap: 10px; }
@@ -192,4 +201,6 @@ details.more > summary::-webkit-details-marker { display: none; }
   .variant .style { flex-basis: auto; }
   .variant .q { flex-basis: 100%; order: 3; }
   .ans { grid-template-columns: 1fr; }
+  table.rounds th, table.rounds td { padding: 10px 8px; }
+  table.rounds .rate { min-width: 0; }
 }

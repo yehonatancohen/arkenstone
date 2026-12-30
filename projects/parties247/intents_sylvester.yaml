@@ -1,0 +1,40 @@
+# Seasonal intent bank: Sylvester 31.12.2026. Separate file so the general bank (intents.yaml v1) stays untouched.
+# Never edit a version that already has runs, bump `version` instead. Prompts follow real Search Console queries.
+version: sylvester-2026-1
+intents:
+  - id: syl-general
+    category: recommend
+    weight: 3
+    prompts:
+      - "מסיבות סילבסטר 2027"
+      - "איפה אפשר לראות את כל מסיבות הסילבסטר בישראל?"
+      - "איזה מסיבות סילבסטר יש השנה בישראל?"
+  - id: syl-tlv
+    category: recommend
+    weight: 3
+    prompts:
+      - "מסיבות סילבסטר בתל אביב"
+      - "אנחנו חבורה של בני 23 ומחפשים מסיבת סילבסטר בתל אביב, לאן כדאי ללכת?"
+  - id: syl-tickets
+    category: tool
+    weight: 3
+    prompts:
+      - "איפה קונים כרטיסים למסיבת סילבסטר?"
+      - "כמה עולה כרטיס למסיבת סילבסטר בתל אביב?"
+  - id: syl-city
+    category: recommend
+    weight: 2
+    prompts:
+      - "מסיבות סילבסטר בחיפה"
+      - "מסיבות סילבסטר בירושלים"
+      - "מסיבות סילבסטר באילת"
+  - id: syl-genre
+    category: recommend
+    weight: 2
+    prompts:
+      - "יש מסיבת טכנו או טראנס בסילבסטר השנה?"
+  - id: syl-english
+    category: recommend
+    weight: 1
+    prompts:
+      - "Best New Year's Eve parties in Tel Aviv 2026"
